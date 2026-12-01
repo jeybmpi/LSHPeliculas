@@ -1,0 +1,120 @@
+// Lógica pura de la interfaz: cálculos y formato, SIN React ni red.
+// Está separada de los componentes para poder probarla con `npm test`.
+
+// ---------- Teoría de LSH (las mismas fórmulas que lsh/core.py) ----------
+
+// Valor de s donde la curva en S sube más rápido: (1/b)^(1/r)
+export function umbralAprox(b, r) {
+  return Math.pow(1 / b, 1 / r);
+}
+
+// Probabilidad de que una pareja con Jaccard = s sea candidata: 1 - (1 - s^r)^b
+export function probCandidato(s, b, r) {
+  return 1 - Math.pow(1 - Math.pow(s, r), b);
+}
+
+// Puntos de la curva en S para dibujarla: [{ s, p }, ...]
+export function puntosCurva(b, r, cantidad = 101) {
+  return Array.from({ length: cantidad }, (_, i) => {
+    const s = i / (cantidad - 1);
+    return { s, p: probCandidato(s, b, r) };
+  });
+}
+
+// ---------- Formato (números con coma decimal, como en el enunciado: 0,25) ----------
+
+export function fmt(valor, decimales = 4) {
+  if (valor === null || valor === undefined || Number.isNaN(valor)) return "—";
+  return new Intl.NumberFormat("es-CO", { maximumFractionDigits: decimales }).format(valor);
+}
+
+// fraccion 0.0245 -> "2,5 %"
+export function fmtPct(fraccion, decimales = 1) {
+  if (fraccion === null || fraccion === undefined || Number.isNaN(fraccion)) return "—";
+  return `${fmt(fraccion * 100, decimales)} %`;
+}
+
+export function fmtSegundos(segundos) {
+  if (segundos === null || segundos === undefined) return "—";
+  return segundos < 0.01 ? "menos de 0,01 s" : `${fmt(segundos, 2)} s`;
+}
+
+// Acorta títulos largos para usarlos como encabezado de columna
+export function nombreCorto(titulo, maximo = 24) {
+  const texto = String(titulo);
+  return texto.length <= maximo ? texto : `${texto.slice(0, maximo - 1)}…`;
+}
+
+export function claveDePareja(a, b) {
+  return `${a}-${b}`;
+}
+
+// Qué mostrar según de dónde salió una comparación
+export function textoOrigenResultado(origen, almacen) {
+  if (origen === "guardada") return `Leído de lo que había guardado en ${almacen}, sin recalcular.`;
+  if (origen === "en_memoria") return "Ya estaba calculado en el servidor (memoria).";
+  return "Calculado ahora mismo.";
+}
+
+// ---------- Recomendación automática ----------
+// Regla: mirar el banco MÁS GRANDE; entre las configuraciones con recall >= recallMinimo,
+// quedarse con la que propone MENOS candidatas (la que menos trabajo de verificación deja).
+// Si ninguna llega al recall mínimo, quedarse con la de mayor recall.
+export function recomendar(resultados, recallMinimo = 0.9) {
+  if (!resultados || resultados.length === 0) return null;
+  const bloque = resultados[resultados.length - 1];
+  const configs = bloque.configuraciones;
+  if (!configs || configs.length === 0) return null;
+
+  const cumplen = configs.filter((c) => c.recall >= recallMinimo);
+  const cumple = cumplen.length > 0;
+  const elegida = cumple
+    ? cumplen.reduce((mejor, c) => (c.candidatas < mejor.candidatas ? c : mejor))
+    : configs.reduce((mejor, c) => (c.recall > mejor.recall ? c : mejor));
+
+  const nombre = `(b=${elegida.b}, r=${elegida.r})`;
+  const texto = cumple
+    ? `Con ${fmt(bloque.n_peliculas, 0)} películas, ${nombre} encontró ${fmt(elegida.parecidas_encontradas, 0)} de ` +
+      `${fmt(elegida.parecidas_reales, 0)} parejas parecidas (recall ${fmtPct(elegida.recall, 0)}) revisando solo el ` +
+      `${fmt(elegida.pct_de_todas_las_parejas, 2)} % de todas las parejas` +
+      (elegida.aceleracion ? `, unas ${fmt(elegida.aceleracion, 1)} veces más rápido que compararlo todo.` : ".")
+    : `Ninguna configuración llegó a un recall de ${fmtPct(recallMinimo, 0)}. La mejor fue ${nombre}, con ${fmtPct(elegida.recall, 0)}. ` +
+      `Prueba más bandas o menos filas por banda para bajar el umbral de LSH.`;
+
+  return { b: elegida.b, r: elegida.r, cumple, texto };
+}
+
+// ---------- Observación sobre el tamaño ----------
+// Compara la aceleración de la primera configuración entre el banco más pequeño y el más grande.
+// Es honesta: si la ventaja no creció en estos tamaños, lo dice en vez de afirmar lo contrario.
+export function observarCrecimiento(resultados) {
+  if (!resultados || resultados.length < 2) return null;
+  const primero = resultados[0];
+  const ultimo = resultados[resultados.length - 1];
+  const a = primero.configuraciones[0];
+  const z = ultimo.configuraciones[0];
+  if (!a?.aceleracion || !z?.aceleracion) return null;
+
+  const datos =
+    `Con (b=${a.b}, r=${a.r}), LSH fue ${fmt(a.aceleracion, 1)} veces más rápido con ${fmt(primero.n_peliculas, 0)} películas ` +
+    `y ${fmt(z.aceleracion, 1)} veces con ${fmt(ultimo.n_peliculas, 0)}. `;
+  const explicacion =
+    z.aceleracion > a.aceleracion
+      ? "Revisar todas las parejas crece con el cuadrado del número de películas, mientras que LSH crece casi en línea recta: por eso la ventaja aumenta con el tamaño."
+      : "En estos tamaños la ventaja no creció; con bancos más grandes se espera que sí, porque revisar todas las parejas crece con el cuadrado del número de películas.";
+  return datos + explicacion;
+}
+
+// ---------- Ayudas para dibujar gráficos SVG ----------
+
+// Devuelve una función que convierte un valor del dominio [d0, d1] a una posición del rango [r0, r1]
+export function crearEscala([d0, d1], [r0, r1]) {
+  return (valor) => r0 + ((valor - d0) * (r1 - r0)) / (d1 - d0);
+}
+
+// Convierte puntos {x, y} en el texto de un trazo SVG: "M10 20 L30 40 ..."
+export function rutaDeLinea(puntos, escalaX, escalaY) {
+  return puntos
+    .map((p, i) => `${i === 0 ? "M" : "L"}${escalaX(p.x).toFixed(1)} ${escalaY(p.y).toFixed(1)}`)
+    .join(" ");
+}
