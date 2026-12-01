@@ -4,6 +4,7 @@ import { useAccion } from "../hooks.js";
 import { fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
+import Venn from "./Venn.jsx";
 
 // Elegir una película y ver cuáles son parecidas, usando LSH.
 export default function Buscar() {
@@ -84,9 +85,7 @@ export default function Buscar() {
               {datos.parecidas.map((p) => (
                 <li key={p.id}>
                   <span className="titulo-parecida">{p.titulo}</span>
-                  <span className="barra" aria-hidden="true">
-                    <span style={{ width: `${Math.min(100, p.jaccard * 100)}%` }} />
-                  </span>
+                  <Venn jaccard={p.jaccard} />
                   <span className="valor">Jaccard {fmt(p.jaccard, 2)}</span>
                 </li>
               ))}
@@ -94,6 +93,7 @@ export default function Buscar() {
           )}
           <p className="nota">
             El Jaccard mide qué parte de los usuarios que valoraron bien alguna de las dos películas coincide: 1 es idéntico, 0 no comparten ninguno.
+            En cada dibujo, el círculo rojo es la película elegida y el turquesa la parecida: lo que se solapa es lo que comparten.
           </p>
         </div>
       )}

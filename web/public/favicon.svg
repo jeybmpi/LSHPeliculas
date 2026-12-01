@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 44" role="img" aria-label="Doble función">
+  <style>
+    .a { fill: #d32f46; }
+    .b { fill: #12a5bb; }
+    .l { fill: #12203f; }
+    @media (prefers-color-scheme: dark) {
+      .a { fill: #ff5c70; }
+      .b { fill: #3dd0e4; }
+      .l { fill: #ffe6f2; }
+    }
+  </style>
+  <circle class="a" cx="28" cy="22" r="16"/>
+  <circle class="b" cx="44" cy="22" r="16"/>
+  <path class="l" d="M36 8.144A16 16 0 0 1 36 35.856A16 16 0 0 1 36 8.144Z"/>
+</svg>

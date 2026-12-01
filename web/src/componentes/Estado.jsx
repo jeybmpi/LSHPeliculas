@@ -3,6 +3,10 @@
 export function Cargando({ texto = "Cargando…" }) {
   return (
     <p className="estado" role="status">
+      <svg className="cargando-signo" viewBox="0 0 72 44" aria-hidden="true" focusable="false">
+        <circle className="signo-a" cx="28" cy="22" r="16" />
+        <circle className="signo-b" cx="44" cy="22" r="16" />
+      </svg>
       {texto}
     </p>
   );

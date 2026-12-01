@@ -1,4 +1,6 @@
-# Buscador de películas parecidas con LSH
+<img src="web/public/favicon.svg" alt="Doble función" width="96">
+
+# Doble función: buscador de películas parecidas con LSH
 
 Mini-proyecto de Algoritmos para Datos Masivos, Opción B (búsqueda de vecinos aproximados).
 Encuentra películas parecidas sin comparar todas las parejas: cada película es el conjunto de
@@ -38,8 +40,8 @@ Vite reenvía las llamadas a `/api` hacia `http://localhost:8000`, así que no h
 Pestañas: **Buscar parecidas**, **Paso a paso** (catálogo o un caso propio), **Comparación** (LSH contra todas las parejas)
 y **Calculadora** (casos tipo B1 a B4 para resolver en vivo).
 
-El aspecto visual está concentrado en las variables del inicio de `web/src/estilos.css`: es lo único que hay que cambiar
-para definir el estilo.
+La identidad visual (nombre, signo, paleta y tipografía) está descrita en `web/IDENTIDAD.md`. El aspecto sale de las
+variables del inicio de `web/src/estilos.css`, y las fuentes se instalan con `npm install`.
 
 ## Configurar Supabase (opcional; sin esto todo funciona, pero los resultados no se guardan)
 

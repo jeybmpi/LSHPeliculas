@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import Buscar from "./componentes/Buscar.jsx";
 import Calculadora from "./componentes/Calculadora.jsx";
 import Comparacion from "./componentes/Comparacion.jsx";
+import Marca from "./componentes/Marca.jsx";
 import PasoAPaso from "./componentes/PasoAPaso.jsx";
 
 const PESTANAS = [
@@ -27,7 +28,7 @@ export default function App() {
   return (
     <div className="aplicacion">
       <header className="cabecera">
-        <h1>Buscador de películas parecidas con LSH</h1>
+        <Marca />
         <p className="intro">
           Encuentra películas que les gustan a los mismos usuarios sin compararlas todas entre sí, con minhash y bandas (Jaccard).
         </p>

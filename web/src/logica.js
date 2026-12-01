@@ -21,6 +21,30 @@ export function puntosCurva(b, r, cantidad = 101) {
   });
 }
 
+// ---------- Dibujo del Jaccard: dos círculos que se solapan ----------
+// Dos círculos del mismo radio (1) con los centros a distancia d. Devuelve el Jaccard del dibujo:
+// área del solapamiento / área de la unión. d = 0 -> 1 (idénticos); d >= 2 -> 0 (no se tocan).
+export function jaccardDeDosCirculos(d) {
+  if (d >= 2) return 0;
+  if (d <= 0) return 1;
+  const lente = 2 * Math.acos(d / 2) - (d / 2) * Math.sqrt(4 - d * d);
+  return lente / (2 * Math.PI - lente);
+}
+
+// Operación inversa: a qué distancia (en radios) hay que poner los centros para que el dibujo
+// tenga exactamente este Jaccard. El Jaccard baja cuando d sube, así que sirve la bisección.
+export function distanciaVenn(jaccard) {
+  const j = Math.min(1, Math.max(0, Number(jaccard) || 0));
+  let bajo = 0;
+  let alto = 2;
+  for (let i = 0; i < 40; i += 1) {
+    const medio = (bajo + alto) / 2;
+    if (jaccardDeDosCirculos(medio) > j) bajo = medio;
+    else alto = medio;
+  }
+  return (bajo + alto) / 2;
+}
+
 // ---------- Formato (números con coma decimal, como en el enunciado: 0,25) ----------
 
 export function fmt(valor, decimales = 4) {

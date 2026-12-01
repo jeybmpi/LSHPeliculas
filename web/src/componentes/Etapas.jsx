@@ -163,7 +163,7 @@ function EtapaJaccard({ datos, nombre }) {
                 <td
                   key={datos.ids[columna]}
                   className="num"
-                  style={{ background: `color-mix(in srgb, var(--color-acento) ${Math.round(valor * 55)}%, transparent)` }}
+                  style={{ background: `color-mix(in srgb, var(--color-calor) ${Math.round(valor * 55)}%, transparent)` }}
                 >
                   {fmt(valor, 2)}
                 </td>

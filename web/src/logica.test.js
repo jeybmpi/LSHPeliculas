@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   umbralAprox, probCandidato, puntosCurva, fmt, fmtPct, fmtSegundos, nombreCorto,
   recomendar, crearEscala, rutaDeLinea, textoOrigenResultado, observarCrecimiento,
+  jaccardDeDosCirculos, distanciaVenn,
 } from "./logica.js";
 
 test("B3 del enunciado: b=20, r=5 -> umbral ≈ 0,549 y P(0,8) = 0,99964", () => {
@@ -90,4 +91,24 @@ test("observarCrecimiento: dice si la ventaja creció o no", () => {
   assert.match(observarCrecimiento([bloque(200, 9), bloque(824, 5)]), /no creció/);
   assert.equal(observarCrecimiento([bloque(200, 9)]), null); // con un solo tamaño no hay nada que comparar
   assert.equal(observarCrecimiento([bloque(200, null), bloque(824, 5)]), null);
+});
+
+test("dibujo del Jaccard: círculos idénticos valen 1 y círculos que no se tocan valen 0", () => {
+  assert.equal(jaccardDeDosCirculos(0), 1);
+  assert.equal(jaccardDeDosCirculos(2), 0);
+  assert.ok(Math.abs(distanciaVenn(1)) < 1e-6);
+  assert.ok(Math.abs(distanciaVenn(0) - 2) < 1e-6);
+});
+
+test("dibujo del Jaccard: la distancia calculada reproduce el Jaccard pedido", () => {
+  for (const j of [0.05, 0.25, 0.3, 0.5, 0.8]) {
+    assert.ok(Math.abs(jaccardDeDosCirculos(distanciaVenn(j)) - j) < 1e-6);
+  }
+});
+
+test("dibujo del Jaccard: a más Jaccard, los círculos están más juntos; valores raros no rompen", () => {
+  assert.ok(distanciaVenn(0.6) < distanciaVenn(0.2));
+  assert.equal(distanciaVenn(-1), distanciaVenn(0));
+  assert.equal(distanciaVenn(7), distanciaVenn(1));
+  assert.equal(distanciaVenn(undefined), distanciaVenn(0));
 });
