@@ -8,6 +8,7 @@ import SelectorPeliculas from "./SelectorPeliculas.jsx";
 const MINIMO = 2;
 const MAXIMO = 8;
 
+// Caso propio de ejemplo: los dos textos del caso B2 del enunciado y uno que no se parece a ninguno
 const CASO_INICIAL = {
   modo: "textos",
   k: 3,
@@ -19,28 +20,34 @@ const CASO_INICIAL = {
 };
 
 export default function PasoAPaso({ contextoBusqueda }) {
-  const [fuente, setFuente] = useState("catalogo");
-  const [seleccion, setSeleccion] = useState([]);
-  const [b, setB] = useState(4);
+  const [fuente, setFuente] = useState("catalogo"); // "catalogo" o "propio"
+  const [seleccion, setSeleccion] = useState([]); // películas elegidas: [{ id, titulo }]
+  const [b, setB] = useState(40);
   const [r, setR] = useState(3);
   const [propio, setPropio] = useState(CASO_INICIAL);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
 
-  // Carga inicial por defecto (Star Wars) solo si aún no se ha buscado ninguna película
+  // Al abrir la pestaña se ejecuta el ejemplo por defecto (la saga de Star Wars) si aún no hay una búsqueda activa.
   useEffect(() => {
     if (!contextoBusqueda) {
-      ejecutar({}).then((resultado) => {
+      ejecutar({ b, r }).then((resultado) => {
         if (resultado) setSeleccion(resultado.peliculas.map((p) => ({ id: p.id, titulo: p.titulo })));
       });
     }
   }, []);
 
-  // Sincroniza automáticamente con la película buscada en "Buscar parecidas"
+  // Sincroniza automáticamente película, parecidas y parámetros (b, r) desde "Buscar parecidas"
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
     async function cargarDesdeBusqueda() {
       const { pelicula, parecidas } = contextoBusqueda;
+      const bActual = contextoBusqueda.b ?? b;
+      const rActual = contextoBusqueda.r ?? r;
+
+      setB(bActual);
+      setR(rActual);
+
       let lista = [{ id: pelicula.id, titulo: pelicula.titulo }];
 
       for (const p of parecidas) {
@@ -68,7 +75,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
       if (lista.length >= MINIMO) {
         setFuente("catalogo");
         setSeleccion(lista);
-        ejecutar({ ids: lista.map((p) => p.id), b, r });
+        ejecutar({ ids: lista.map((p) => p.id), b: bActual, r: rActual });
       }
     }
 
@@ -83,9 +90,11 @@ export default function PasoAPaso({ contextoBusqueda }) {
     ejecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
   }
 
+  // ----- edición de la selección del catálogo -----
   const agregar = (pelicula) => setSeleccion([...seleccion, { id: pelicula.id, titulo: pelicula.titulo }]);
   const quitar = (id) => setSeleccion(seleccion.filter((p) => p.id !== id));
 
+  // ----- edición del caso propio -----
   const cambiarItem = (indice, campo, valor) =>
     setPropio({ ...propio, items: propio.items.map((item, i) => (i === indice ? { ...item, [campo]: valor } : item)) });
   const agregarItem = () => setPropio({ ...propio, items: [...propio.items, { nombre: "", contenido: "" }] });

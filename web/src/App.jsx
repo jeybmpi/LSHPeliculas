@@ -6,18 +6,19 @@ import Comparacion from "./componentes/Comparacion.jsx";
 import PasoAPaso from "./componentes/PasoAPaso.jsx";
 
 const PESTANAS = [
-  { id: "buscar", titulo: "Buscar parecidas", Componente: Buscar },
-  { id: "paso", titulo: "Paso a paso", Componente: PasoAPaso },
-  { id: "comparar", titulo: "Comparación", Componente: Comparacion },
-  { id: "calculadora", titulo: "Calculadora", Componente: Calculadora },
+  { id: "buscar", titulo: "Buscar parecidas" },
+  { id: "paso", titulo: "Paso a paso" },
+  { id: "comparar", titulo: "Comparación" },
+  { id: "calculadora", titulo: "Calculadora" },
 ];
 
 export default function App() {
   const [activa, setActiva] = useState("buscar");
   const [info, setInfo] = useState(null);
   const [errorInfo, setErrorInfo] = useState("");
-  const [contextoBusqueda, setContextoBusqueda] = useState(null); // { pelicula, parecidas }
+  const [contextoBusqueda, setContextoBusqueda] = useState(null); // { pelicula, parecidas, b, r }
 
+  // Datos generales de la API: de dónde vienen las películas y dónde se guardan los resultados
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setErrorInfo(e.message));
   }, []);
@@ -64,10 +65,13 @@ export default function App() {
         ))}
       </div>
 
+      {/* Todos los paneles quedan montados y solo se oculta el inactivo: así no se pierde lo que ya se calculó al cambiar de pestaña */}
       <main>
         <div id="panel-buscar" role="tabpanel" aria-labelledby="pestana-buscar" hidden={activa !== "buscar"}>
           <Buscar
-            onResultadoBusqueda={(pelicula, parecidas) => setContextoBusqueda({ pelicula, parecidas })}
+            onResultadoBusqueda={(pelicula, parecidas, config) =>
+              setContextoBusqueda({ pelicula, parecidas, b: config.b, r: config.r })
+            }
             onIrAPasoAPaso={() => setActiva("paso")}
           />
         </div>
@@ -85,7 +89,7 @@ export default function App() {
       <footer className="pie">
         <p className="nota">
           Datos: MovieLens 100K, F. Maxwell Harper y Joseph A. Konstan (2015), The MovieLens Datasets: History and Context, ACM TiiS 5(4), 19.
-          https://doi.org/10.1145/2827872.
+          https://doi.org/10.1145/2827872. El Grupo GroupLens de la Universidad de Minnesota no avala este proyecto.
         </p>
       </footer>
     </div>

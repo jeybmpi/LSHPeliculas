@@ -5,18 +5,19 @@ import { fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
 
+// Elegir una película y ver cuáles son parecidas, usando LSH.
 export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [pelicula, setPelicula] = useState(null);
-  const [b, setB] = useState(40);
-  const [r, setR] = useState(3);
-  const [umbral, setUmbral] = useState(0.3);
+  const [b, setB] = useState(40); // bandas
+  const [r, setR] = useState(3); // filas por banda
+  const [umbral, setUmbral] = useState(0.3); // Jaccard mínimo para mostrar una película como parecida
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
   function buscar(elegida = pelicula) {
     if (!elegida) return;
     ejecutar(elegida.id, { b, r, umbral }).then((res) => {
       if (res && onResultadoBusqueda) {
-        onResultadoBusqueda(elegida, res.parecidas || []);
+        onResultadoBusqueda(elegida, res.parecidas || [], { b, r });
       }
     });
   }
