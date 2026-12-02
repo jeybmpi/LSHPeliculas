@@ -8,7 +8,6 @@ import SelectorPeliculas from "./SelectorPeliculas.jsx";
 const MINIMO = 2;
 const MAXIMO = 8;
 
-// Caso propio de ejemplo: los dos textos del caso B2 del enunciado y uno que no se parece a ninguno
 const CASO_INICIAL = {
   modo: "textos",
   k: 3,
@@ -20,14 +19,14 @@ const CASO_INICIAL = {
 };
 
 export default function PasoAPaso({ contextoBusqueda }) {
-  const [fuente, setFuente] = useState("catalogo"); // "catalogo" o "propio"
-  const [seleccion, setSeleccion] = useState([]); // películas elegidas: [{ id, titulo }]
+  const [fuente, setFuente] = useState("catalogo");
+  const [seleccion, setSeleccion] = useState([]);
+  const [peliculaObjetivo, setPeliculaObjetivo] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
   const [propio, setPropio] = useState(CASO_INICIAL);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
 
-  // Al abrir la pestaña se ejecuta el ejemplo por defecto (la saga de Star Wars) si aún no hay una búsqueda activa.
   useEffect(() => {
     if (!contextoBusqueda) {
       ejecutar({ b, r }).then((resultado) => {
@@ -36,7 +35,6 @@ export default function PasoAPaso({ contextoBusqueda }) {
     }
   }, []);
 
-  // Sincroniza automáticamente película, parecidas y parámetros (b, r) desde "Buscar parecidas"
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
@@ -47,9 +45,12 @@ export default function PasoAPaso({ contextoBusqueda }) {
 
       setB(bActual);
       setR(rActual);
+      setPeliculaObjetivo(pelicula);
 
+      // 1. Primero va la película base buscada
       let lista = [{ id: pelicula.id, titulo: pelicula.titulo }];
 
+      // 2. Añadimos hasta 4 películas parecidas encontradas
       for (const p of parecidas) {
         if (lista.length >= 5) break;
         if (!lista.some((item) => item.id === p.id)) {
@@ -57,19 +58,20 @@ export default function PasoAPaso({ contextoBusqueda }) {
         }
       }
 
-      // El modo paso a paso exige mínimo 2 películas para poder formar parejas
-      if (lista.length < MINIMO) {
-        try {
-          const extra = await api.peliculas("", 5);
-          for (const p of extra) {
-            if (lista.length >= MINIMO) break;
-            if (!lista.some((item) => item.id === p.id)) {
-              lista.push({ id: p.id, titulo: p.titulo });
-            }
+      // 3. Añadimos 1 película de control que NO está en las parecidas para ver cómo LSH la filtra
+      try {
+        const extra = await api.peliculas("", 15);
+        for (const p of extra) {
+          if (lista.length >= 6) break;
+          const yaEsta = lista.some((item) => item.id === p.id);
+          const esParecida = parecidas.some((par) => par.id === p.id);
+          if (!yaEsta && !esParecida) {
+            lista.push({ id: p.id, titulo: p.titulo });
+            break;
           }
-        } catch {
-          // Si falla la consulta auxiliar, continúa con lo que haya
         }
+      } catch {
+        // Continúa si falla la consulta de control
       }
 
       if (lista.length >= MINIMO) {
@@ -87,14 +89,16 @@ export default function PasoAPaso({ contextoBusqueda }) {
   }
 
   function ejecutarPropio() {
+    setPeliculaObjetivo(null);
     ejecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
   }
 
-  // ----- edición de la selección del catálogo -----
   const agregar = (pelicula) => setSeleccion([...seleccion, { id: pelicula.id, titulo: pelicula.titulo }]);
-  const quitar = (id) => setSeleccion(seleccion.filter((p) => p.id !== id));
+  const quitar = (id) => {
+    if (peliculaObjetivo?.id === id) setPeliculaObjetivo(null);
+    setSeleccion(seleccion.filter((p) => p.id !== id));
+  };
 
-  // ----- edición del caso propio -----
   const cambiarItem = (indice, campo, valor) =>
     setPropio({ ...propio, items: propio.items.map((item, i) => (i === indice ? { ...item, [campo]: valor } : item)) });
   const agregarItem = () => setPropio({ ...propio, items: [...propio.items, { nombre: "", contenido: "" }] });
@@ -104,15 +108,28 @@ export default function PasoAPaso({ contextoBusqueda }) {
     <section aria-labelledby="titulo-paso">
       <h2 id="titulo-paso">Paso a paso</h2>
       <p className="intro">
-        Mira cómo LSH llega a las parejas candidatas con un ejemplo pequeño: de qué conjuntos parte, cómo se calcula cada firma, qué cae en cada cubo
-        y por qué una pareja queda como candidata.
+        Mira cómo LSH encuentra qué películas recomendar a los usuarios: de qué conjuntos de usuarios parte, cómo calcula cada firma MinHash,
+        qué cae en cada cubo (bucket) y qué recomendaciones finales supera el filtro.
       </p>
+
+      {peliculaObjetivo && fuente === "catalogo" && (
+        <p className="resumen">
+          Mostrando el proceso de recomendación para quienes disfrutaron: <strong>{peliculaObjetivo.titulo}</strong> (junto con sus candidatas y una película de contraste).
+        </p>
+      )}
 
       <div className="selector-fuente" role="group" aria-label="Con qué datos hacer el paso a paso">
         <button type="button" aria-pressed={fuente === "catalogo"} onClick={() => setFuente("catalogo")}>
           Películas del catálogo
         </button>
-        <button type="button" aria-pressed={fuente === "propio"} onClick={() => setFuente("propio")}>
+        <button
+          type="button"
+          aria-pressed={fuente === "propio"}
+          onClick={() => {
+            setPeliculaObjetivo(null);
+            setFuente("propio");
+          }}
+        >
           Mi propio caso
         </button>
       </div>
@@ -120,12 +137,14 @@ export default function PasoAPaso({ contextoBusqueda }) {
       {fuente === "catalogo" ? (
         <div className="controles">
           <p>
-            Películas elegidas ({seleccion.length} de {MAXIMO}, mínimo {MINIMO}):
+            Películas analizadas ({seleccion.length} de {MAXIMO}, mínimo {MINIMO}):
           </p>
           <ul className="fichas">
             {seleccion.map((p) => (
               <li key={p.id}>
-                <span>{p.titulo}</span>
+                <span>
+                  {p.titulo} {peliculaObjetivo?.id === p.id ? "(Película buscada)" : ""}
+                </span>
                 <button type="button" onClick={() => quitar(p.id)} aria-label={`Quitar ${p.titulo}`} disabled={seleccion.length <= MINIMO}>
                   Quitar
                 </button>
@@ -188,11 +207,19 @@ export default function PasoAPaso({ contextoBusqueda }) {
           Ejecutar paso a paso
         </button>
       </fieldset>
-      <p className="nota">Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r). Con pocas, la firma es corta y la estimación es burda: sirve para ver el proceso completo.</p>
+      <p className="nota">
+        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r). Con pocas, la firma es corta y la estimación es burda: sirve para ver el proceso completo.
+      </p>
 
       {cargando && <Cargando texto="Calculando el paso a paso…" />}
       <ErrorCaja mensaje={error} />
-      {datos && !cargando && <EtapasPasoAPaso resultado={datos} />}
+      {datos && !cargando && (
+        <EtapasPasoAPaso
+          resultado={datos}
+          peliculaObjetivo={fuente === "catalogo" ? peliculaObjetivo : null}
+          umbral={contextoBusqueda?.umbral ?? 0.3}
+        />
+      )}
     </section>
   );
 }

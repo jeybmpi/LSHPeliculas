@@ -16,9 +16,8 @@ export default function App() {
   const [activa, setActiva] = useState("buscar");
   const [info, setInfo] = useState(null);
   const [errorInfo, setErrorInfo] = useState("");
-  const [contextoBusqueda, setContextoBusqueda] = useState(null); // { pelicula, parecidas, b, r }
+  const [contextoBusqueda, setContextoBusqueda] = useState(null);
 
-  // Datos generales de la API: de dónde vienen las películas y dónde se guardan los resultados
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setErrorInfo(e.message));
   }, []);
@@ -65,12 +64,17 @@ export default function App() {
         ))}
       </div>
 
-      {/* Todos los paneles quedan montados y solo se oculta el inactivo: así no se pierde lo que ya se calculó al cambiar de pestaña */}
       <main>
         <div id="panel-buscar" role="tabpanel" aria-labelledby="pestana-buscar" hidden={activa !== "buscar"}>
           <Buscar
             onResultadoBusqueda={(pelicula, parecidas, config) =>
-              setContextoBusqueda({ pelicula, parecidas, b: config.b, r: config.r })
+              setContextoBusqueda({
+                pelicula,
+                parecidas,
+                b: config.b,
+                r: config.r,
+                umbral: config.umbral,
+              })
             }
             onIrAPasoAPaso={() => setActiva("paso")}
           />
