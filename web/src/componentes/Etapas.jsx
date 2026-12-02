@@ -12,10 +12,9 @@ const NOMBRES_PASOS = [
 export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3 }) {
   const [paso, setPaso] = useState(0);
 
-  // Al cargar un resultado nuevo, vuelve al Paso 1
-  useEffect(() => {
-    setPaso(0);
-  }, [resultado]);
+  // Estados para la animación del Paso 2 (Firmas MinHash)
+  const [filasVisibles, setFilasVisibles] = useState(0);
+  const [animando, setAnimando] = useState(false);
 
   const {
     peliculas = [],
@@ -24,12 +23,51 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     candidatas = [],
     b,
     r,
-    n_funciones,
+    n_funciones = 0,
   } = resultado || {};
+
+  // Al cargar un resultado nuevo, vuelve al Paso 1 y prepara la animación
+  useEffect(() => {
+    setPaso(0);
+    setFilasVisibles(Math.min(1, n_funciones));
+    setAnimando(false);
+  }, [resultado, n_funciones]);
+
+  // Al entrar al Paso 2, arranca automáticamente la animación si aún no terminó
+  useEffect(() => {
+    if (paso === 1 && n_funciones > 0) {
+      setFilasVisibles(1);
+      setAnimando(true);
+    } else {
+      setAnimando(false);
+    }
+  }, [paso, n_funciones]);
+
+  // Temporizador de la animación fila por fila en el Paso 2
+  useEffect(() => {
+    if (!animando) return;
+    if (filasVisibles >= n_funciones) {
+      setAnimando(false);
+      return;
+    }
+
+    const velocidadMs = n_funciones > 30 ? 80 : 250;
+    const timer = setTimeout(() => {
+      setFilasVisibles((prev) => Math.min(n_funciones, prev + 1));
+    }, velocidadMs);
+
+    return () => clearTimeout(timer);
+  }, [animando, filasVisibles, n_funciones]);
 
   const esPersonalizado = peliculas.some((p) => p.id < 0);
   const etiquetaElemento = esPersonalizado ? "Elemento" : "Película";
   const etiquetaConjunto = esPersonalizado ? "Elementos del conjunto" : "Usuarios que la valoraron bien";
+
+  // En el Paso 1, si hay una película buscada desde "Buscar parecidas", mostramos solo esa película
+  const peliculasPaso1 =
+    peliculaObjetivo && !esPersonalizado
+      ? peliculas.filter((p) => p.id === peliculaObjetivo.id || p.titulo === peliculaObjetivo.titulo)
+      : peliculas;
 
   const obtenerPar = (c) => ({
     tituloA: c.a ?? c.pelicula_a ?? c.titulo_a ?? "",
@@ -101,14 +139,16 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         {NOMBRES_PASOS[paso]}
       </p>
 
-      {/* PASO 1 */}
+      {/* PASO 1: Solo la película buscada (o todos los elementos en caso propio) */}
       {paso === 0 && (
         <section className="etapa">
           <h3>1. Conjuntos de partida</h3>
           <p>
             {esPersonalizado
               ? "Cada elemento se representa como un conjunto. La similitud de Jaccard compara cuántos elementos comparten sobre el total."
-              : "Cada película se representa como el conjunto de usuarios que le dieron una valoración alta (≥ 4 estrellas). Dos películas se parecen si comparten muchos de esos usuarios."}
+              : peliculaObjetivo
+              ? `Representamos «${peliculaObjetivo.titulo}» como el conjunto de usuarios que le dieron una valoración alta (≥ 4 estrellas). En los siguientes pasos LSH comparará esta firma con las candidatas del catálogo.`
+              : "Cada película se representa como el conjunto de usuarios que le dieron una valoración alta (≥ 4 estrellas)."}
           </p>
           <div className="tabla-scroll">
             <table>
@@ -120,7 +160,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 </tr>
               </thead>
               <tbody>
-                {peliculas.map((p) => (
+                {peliculasPaso1.map((p) => (
                   <tr key={p.id}>
                     <td>
                       <strong>{p.titulo}</strong>
@@ -138,14 +178,60 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 2 */}
+      {/* PASO 2: Firmas MinHash con animación fila por fila */}
       {paso === 1 && (
         <section className="etapa">
           <h3>2. Firmas minhash ({n_funciones} filas)</h3>
           <p>
-            Cada fila aplica una función hash distinta al conjunto y se queda con el valor mínimo. Si dos elementos tienen muchos elementos en común,
-            es muy probable que su mínimo coincida en cada fila.
+            Cada fila aplica una función hash distinta al conjunto y se queda con el valor mínimo. Si dos películas comparten muchos usuarios, su
+            mínimo coincide con frecuencia (resaltado).
           </p>
+
+          {/* Controles de reproducción de la animación */}
+          <div
+            className="controles-animacion"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "0.5rem",
+              alignItems: "center",
+              margin: "0.75rem 0 1rem 0",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (filasVisibles >= n_funciones) setFilasVisibles(1);
+                setAnimando(!animando);
+              }}
+            >
+              {animando ? "⏸ Pausar" : filasVisibles >= n_funciones ? "↻ Repetir animación" : "▶ Reproducir"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAnimando(false);
+                setFilasVisibles((prev) => Math.min(n_funciones, prev + 1));
+              }}
+              disabled={filasVisibles >= n_funciones}
+            >
+              +1 fila
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAnimando(false);
+                setFilasVisibles(n_funciones);
+              }}
+              disabled={filasVisibles >= n_funciones}
+            >
+              Mostrar todas ({n_funciones})
+            </button>
+            <span className="nota" style={{ marginLeft: "0.5rem" }}>
+              Calculando fila <strong>{filasVisibles}</strong> de <strong>{n_funciones}</strong>
+            </span>
+          </div>
+
           <div className="tabla-scroll">
             <table>
               <thead>
@@ -157,14 +243,40 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 </tr>
               </thead>
               <tbody>
-                {Array.from({ length: n_funciones || 0 }, (_, i) => (
-                  <tr key={i}>
-                    <td>h{i + 1}</td>
-                    {peliculas.map((p) => (
-                      <td key={p.id}>{p.firma?.[i] ?? "—"}</td>
-                    ))}
-                  </tr>
-                ))}
+                {Array.from({ length: filasVisibles }, (_, i) => {
+                  const valorObjetivo = peliculas[0]?.firma?.[i];
+                  const esFilaActual = i === filasVisibles - 1 && animando;
+
+                  return (
+                    <tr
+                      key={i}
+                      style={{
+                        backgroundColor: esFilaActual ? "rgba(99, 102, 241, 0.18)" : undefined,
+                        transition: "background-color 0.2s ease",
+                      }}
+                    >
+                      <td>
+                        <strong>h{i + 1}</strong>
+                      </td>
+                      {peliculas.map((p, colIdx) => {
+                        const val = p.firma?.[i];
+                        const coincideConObjetivo = colIdx > 0 && val !== undefined && val === valorObjetivo;
+                        return (
+                          <td
+                            key={p.id}
+                            style={{
+                              fontWeight: coincideConObjetivo ? "bold" : "normal",
+                              backgroundColor: coincideConObjetivo ? "rgba(34, 197, 94, 0.16)" : undefined,
+                            }}
+                            title={coincideConObjetivo ? `Coincide con ${peliculas[0]?.titulo}` : undefined}
+                          >
+                            {val ?? "—"}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -284,7 +396,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* Botones inferiores para avanzar sin tener que subir */}
+      {/* Botones inferiores */}
       <div
         style={{
           display: "flex",
