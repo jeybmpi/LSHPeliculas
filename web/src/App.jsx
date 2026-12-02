@@ -74,6 +74,7 @@ export default function App() {
                 b: config.b,
                 r: config.r,
                 umbral: config.umbral,
+                tiempoMs: config.tiempoMs ?? null,
               })
             }
             onIrAPasoAPaso={() => setActiva("paso")}

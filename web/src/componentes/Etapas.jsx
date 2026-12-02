@@ -26,7 +26,13 @@ const probCurvaS = (s, b, r) => {
   return 1 - Math.pow(1 - Math.pow(s, r), b);
 };
 
-export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3 }) {
+const formatearTiempo = (ms) => {
+  if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return null;
+  const val = Number(ms);
+  return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${val.toFixed(1)} ms`;
+};
+
+export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3, tiempoMs = null }) {
   const [paso, setPaso] = useState(0);
   const [reproducirTour, setReproducirTour] = useState(false);
 
@@ -53,6 +59,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const b = Number(resultado?.b ?? resultado?.parametros?.b ?? 0);
   const r = Number(resultado?.r ?? resultado?.parametros?.r ?? 0);
   const umbralTeorico = b > 0 && r > 0 ? Math.pow(1 / b, 1 / r) : umbral;
+  const tiempoTexto = formatearTiempo(tiempoMs ?? resultado?.tiempo_ms ?? null);
 
   // Asegura que cada película tenga su vector `firma` completo
   const peliculas = useMemo(() => {
@@ -241,7 +248,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             : "",
         };
       })
-      .sort((a, bItem) => bItem.jaccardReal - a.jaccardReal);
+      .sort((a, bItem) => bItem.jaccardReal - aItem.jaccardReal);
   }, [peliculaBase, peliculas, peliculasComparadas, candidatasFiltradas, jaccard_real, estimaciones, umbral]);
 
   const peliculasDescartadas = useMemo(
@@ -1348,6 +1355,41 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               )}
             </div>
           </div>
+
+          {/* Tiempo total del proceso al final del Paso 5 */}
+          {tiempoTexto && (
+            <div
+              role="status"
+              style={{
+                marginTop: "1.25rem",
+                padding: "12px 16px",
+                borderRadius: "12px",
+                border: "1px solid rgba(65, 89, 210, 0.38)",
+                background: "rgba(65, 89, 210, 0.1)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+              }}
+            >
+              <span>
+                ⏱ <strong>Proceso LSH completado</strong> ({peliculasEscogidas.length} recomendada(s) y {peliculasDescartadas.length} descartada(s))
+              </span>
+              <span
+                style={{
+                  fontFamily: "monospace",
+                  fontWeight: "bold",
+                  fontSize: "0.95rem",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: "rgba(65, 89, 210, 0.22)",
+                }}
+              >
+                Tiempo total: {tiempoTexto}
+              </span>
+            </div>
+          )}
         </section>
       )}
 

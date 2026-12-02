@@ -23,12 +23,21 @@ export default function PasoAPaso({ contextoBusqueda }) {
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
   const [propio, setPropio] = useState(CASO_INICIAL);
+  const [tiempoLocalMs, setTiempoLocalMs] = useState(null);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
+
+  async function medirYEjecutar(payload, tiempoExterno = null) {
+    const t0 = performance.now();
+    const res = await ejecutar(payload);
+    const duracion = performance.now() - t0;
+    setTiempoLocalMs(tiempoExterno ?? res?.tiempo_ms ?? duracion);
+    return res;
+  }
 
   // Carga inicial por defecto si aún no se ha buscado ninguna película
   useEffect(() => {
     if (!contextoBusqueda) {
-      ejecutar({ b, r }).then((resultado) => {
+      medirYEjecutar({ b, r }).then((resultado) => {
         if (resultado?.peliculas) {
           setIdsCatalogo(resultado.peliculas.map((p) => p.id));
         }
@@ -41,7 +50,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
     if (!contextoBusqueda?.pelicula) return;
 
     async function cargarDesdeBusqueda() {
-      const { pelicula, parecidas } = contextoBusqueda;
+      const { pelicula, parecidas, tiempoMs } = contextoBusqueda;
       const bActual = contextoBusqueda.b ?? b;
       const rActual = contextoBusqueda.r ?? r;
 
@@ -49,7 +58,6 @@ export default function PasoAPaso({ contextoBusqueda }) {
       setR(rActual);
       setPeliculaObjetivo(pelicula);
 
-      // Película buscada + hasta 7 películas parecidas encontradas (total: 8 películas)
       const ids = [pelicula.id];
       for (const p of parecidas) {
         if (ids.length >= 8) break;
@@ -58,7 +66,6 @@ export default function PasoAPaso({ contextoBusqueda }) {
         }
       }
 
-      // Si la búsqueda no arrojó parecidas, añade 1 película distinta para cumplir el mínimo de 2
       if (ids.length < 2) {
         try {
           const extra = await api.peliculas("", 5);
@@ -76,7 +83,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
       if (ids.length >= 2) {
         setFuente("catalogo");
         setIdsCatalogo(ids);
-        ejecutar({ ids, b: bActual, r: rActual });
+        await medirYEjecutar({ ids, b: bActual, r: rActual }, tiempoMs ?? null);
       }
     }
 
@@ -84,12 +91,12 @@ export default function PasoAPaso({ contextoBusqueda }) {
   }, [contextoBusqueda]);
 
   function ejecutarCatalogo() {
-    ejecutar({ ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined, b, r });
+    medirYEjecutar({ ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined, b, r });
   }
 
   function ejecutarPropio() {
     setPeliculaObjetivo(null);
-    ejecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
+    medirYEjecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
   }
 
   // ----- edición del caso propio -----
@@ -197,6 +204,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
           resultado={datos}
           peliculaObjetivo={fuente === "catalogo" ? peliculaObjetivo : null}
           umbral={contextoBusqueda?.umbral ?? 0.3}
+          tiempoMs={tiempoLocalMs}
         />
       )}
     </section>

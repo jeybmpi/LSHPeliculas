@@ -5,18 +5,30 @@ import { fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
 
+const formatearTiempo = (ms) => {
+  if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return null;
+  const val = Number(ms);
+  return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${val.toFixed(1)} ms`;
+};
+
 export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [pelicula, setPelicula] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
   const [umbral, setUmbral] = useState(0.3);
+  const [tiempoMs, setTiempoMs] = useState(null);
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
   function buscar(elegida = pelicula) {
     if (!elegida) return;
+    const t0 = performance.now();
     ejecutar(elegida.id, { b, r, umbral }).then((res) => {
+      const duracion = performance.now() - t0;
+      const tiempoFinal = res?.tiempo_ms ?? duracion;
+      setTiempoMs(tiempoFinal);
+
       if (res && onResultadoBusqueda) {
-        onResultadoBusqueda(elegida, res.parecidas || [], { b, r, umbral });
+        onResultadoBusqueda(elegida, res.parecidas || [], { b, r, umbral, tiempoMs: tiempoFinal });
       }
     });
   }
@@ -28,6 +40,7 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
 
   const revisadas = datos?.candidatas_revisadas ?? 0;
   const total = datos?.total_peliculas ?? 0;
+  const tiempoTexto = formatearTiempo(tiempoMs ?? datos?.tiempo_ms ?? null);
 
   return (
     <section aria-labelledby="titulo-buscar">
@@ -80,10 +93,39 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
 
       {datos && !cargando && (
         <div className="resultado">
-          <p className="resumen">
-            LSH revisó <strong>{fmt(revisadas, 0)}</strong> de {fmt(total, 0)} películas ({fmtPct(total ? revisadas / total : 0, 1)}) en vez de
-            compararlas todas con «{datos.pelicula.titulo}».
-          </p>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+              marginBottom: "0.75rem",
+            }}
+          >
+            <p className="resumen" style={{ margin: 0 }}>
+              LSH revisó <strong>{fmt(revisadas, 0)}</strong> de {fmt(total, 0)} películas ({fmtPct(total ? revisadas / total : 0, 1)}) en vez de
+              compararlas todas con «{datos.pelicula.titulo}».
+            </p>
+            {tiempoTexto && (
+              <span
+                role="status"
+                style={{
+                  fontFamily: "monospace",
+                  fontWeight: "bold",
+                  fontSize: "0.88rem",
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                  border: "1px solid rgba(65, 89, 210, 0.38)",
+                  background: "rgba(65, 89, 210, 0.12)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                ⏱ Tiempo: {tiempoTexto}
+              </span>
+            )}
+          </div>
+
           {datos.parecidas.length === 0 ? (
             <p className="vacio">
               Ninguna candidata llegó a un Jaccard de {fmt(umbral, 2)}. Prueba bajar el Jaccard mínimo o usar más bandas.
