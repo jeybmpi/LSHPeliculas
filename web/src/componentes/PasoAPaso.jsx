@@ -3,10 +3,9 @@ import { api } from "../api.js";
 import { useAccion } from "../hooks.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import EtapasPasoAPaso from "./Etapas.jsx";
-import SelectorPeliculas from "./SelectorPeliculas.jsx";
 
-const MINIMO = 2;
-const MAXIMO = 8;
+const MINIMO_PROPIO = 2;
+const MAXIMO_PROPIO = 8;
 
 const CASO_INICIAL = {
   modo: "textos",
@@ -19,22 +18,26 @@ const CASO_INICIAL = {
 };
 
 export default function PasoAPaso({ contextoBusqueda }) {
-  const [fuente, setFuente] = useState("catalogo");
-  const [seleccion, setSeleccion] = useState([]);
+  const [fuente, setFuente] = useState("catalogo"); // "catalogo" o "propio"
+  const [idsCatalogo, setIdsCatalogo] = useState([]);
   const [peliculaObjetivo, setPeliculaObjetivo] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
   const [propio, setPropio] = useState(CASO_INICIAL);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
 
+  // Carga inicial por defecto si aún no se ha buscado ninguna película
   useEffect(() => {
     if (!contextoBusqueda) {
       ejecutar({ b, r }).then((resultado) => {
-        if (resultado) setSeleccion(resultado.peliculas.map((p) => ({ id: p.id, titulo: p.titulo })));
+        if (resultado?.peliculas) {
+          setIdsCatalogo(resultado.peliculas.map((p) => p.id));
+        }
       });
     }
   }, []);
 
+  // Sincroniza automáticamente con la película buscada en "Buscar parecidas"
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
@@ -47,37 +50,34 @@ export default function PasoAPaso({ contextoBusqueda }) {
       setR(rActual);
       setPeliculaObjetivo(pelicula);
 
-      // 1. Primero va la película base buscada
-      let lista = [{ id: pelicula.id, titulo: pelicula.titulo }];
-
-      // 2. Añadimos hasta 4 películas parecidas encontradas
+      // Película buscada + hasta 4 parecidas encontradas
+      const ids = [pelicula.id];
       for (const p of parecidas) {
-        if (lista.length >= 5) break;
-        if (!lista.some((item) => item.id === p.id)) {
-          lista.push({ id: p.id, titulo: p.titulo });
+        if (ids.length >= 5) break;
+        if (!ids.includes(p.id)) {
+          ids.push(p.id);
         }
       }
 
-      // 3. Añadimos 1 película de control que NO está en las parecidas para ver cómo LSH la filtra
+      // Añadimos 1 película de contraste que no esté en las parecidas
       try {
         const extra = await api.peliculas("", 15);
         for (const p of extra) {
-          if (lista.length >= 6) break;
-          const yaEsta = lista.some((item) => item.id === p.id);
+          if (ids.length >= 6) break;
           const esParecida = parecidas.some((par) => par.id === p.id);
-          if (!yaEsta && !esParecida) {
-            lista.push({ id: p.id, titulo: p.titulo });
+          if (!ids.includes(p.id) && !esParecida) {
+            ids.push(p.id);
             break;
           }
         }
       } catch {
-        // Continúa si falla la consulta de control
+        // Continúa si falla la consulta auxiliar
       }
 
-      if (lista.length >= MINIMO) {
+      if (ids.length >= 2) {
         setFuente("catalogo");
-        setSeleccion(lista);
-        ejecutar({ ids: lista.map((p) => p.id), b: bActual, r: rActual });
+        setIdsCatalogo(ids);
+        ejecutar({ ids, b: bActual, r: rActual });
       }
     }
 
@@ -85,7 +85,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
   }, [contextoBusqueda]);
 
   function ejecutarCatalogo() {
-    ejecutar({ ids: seleccion.map((p) => p.id), b, r });
+    ejecutar({ ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined, b, r });
   }
 
   function ejecutarPropio() {
@@ -93,12 +93,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
     ejecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
   }
 
-  const agregar = (pelicula) => setSeleccion([...seleccion, { id: pelicula.id, titulo: pelicula.titulo }]);
-  const quitar = (id) => {
-    if (peliculaObjetivo?.id === id) setPeliculaObjetivo(null);
-    setSeleccion(seleccion.filter((p) => p.id !== id));
-  };
-
+  // ----- edición del caso propio -----
   const cambiarItem = (indice, campo, valor) =>
     setPropio({ ...propio, items: propio.items.map((item, i) => (i === indice ? { ...item, [campo]: valor } : item)) });
   const agregarItem = () => setPropio({ ...propio, items: [...propio.items, { nombre: "", contenido: "" }] });
@@ -108,19 +103,13 @@ export default function PasoAPaso({ contextoBusqueda }) {
     <section aria-labelledby="titulo-paso">
       <h2 id="titulo-paso">Paso a paso</h2>
       <p className="intro">
-        Mira cómo LSH encuentra qué películas recomendar a los usuarios: de qué conjuntos de usuarios parte, cómo calcula cada firma MinHash,
-        qué cae en cada cubo (bucket) y qué recomendaciones finales supera el filtro.
+        Recorre las 5 etapas de LSH: de qué conjuntos parte, cómo calcula cada firma MinHash, cómo divide en bandas, qué cae en cada cubo
+        y qué películas recomienda al final.
       </p>
-
-      {peliculaObjetivo && fuente === "catalogo" && (
-        <p className="resumen">
-          Mostrando el proceso de recomendación para quienes disfrutaron: <strong>{peliculaObjetivo.titulo}</strong> (junto con sus candidatas y una película de contraste).
-        </p>
-      )}
 
       <div className="selector-fuente" role="group" aria-label="Con qué datos hacer el paso a paso">
         <button type="button" aria-pressed={fuente === "catalogo"} onClick={() => setFuente("catalogo")}>
-          Películas del catálogo
+          Película buscada
         </button>
         <button
           type="button"
@@ -136,23 +125,14 @@ export default function PasoAPaso({ contextoBusqueda }) {
 
       {fuente === "catalogo" ? (
         <div className="controles">
-          <p>
-            Películas analizadas ({seleccion.length} de {MAXIMO}, mínimo {MINIMO}):
-          </p>
-          <ul className="fichas">
-            {seleccion.map((p) => (
-              <li key={p.id}>
-                <span>
-                  {p.titulo} {peliculaObjetivo?.id === p.id ? "(Película buscada)" : ""}
-                </span>
-                <button type="button" onClick={() => quitar(p.id)} aria-label={`Quitar ${p.titulo}`} disabled={seleccion.length <= MINIMO}>
-                  Quitar
-                </button>
-              </li>
-            ))}
-          </ul>
-          {seleccion.length < MAXIMO && (
-            <SelectorPeliculas onElegir={agregar} excluirIds={seleccion.map((p) => p.id)} etiqueta="Agregar otra película" />
+          {peliculaObjetivo ? (
+            <p className="resumen">
+              Analizando el proceso de recomendación para: <strong>{peliculaObjetivo.titulo}</strong>
+            </p>
+          ) : (
+            <p className="nota">
+              Mostrando ejemplo por defecto del catálogo. Busca una película en <strong>Buscar parecidas</strong> para ver su recorrido aquí.
+            </p>
           )}
         </div>
       ) : (
@@ -182,12 +162,12 @@ export default function PasoAPaso({ contextoBusqueda }) {
                 {propio.modo === "textos" ? "Texto" : "Elementos, separados por comas"}
                 <textarea rows="2" value={item.contenido} onChange={(e) => cambiarItem(i, "contenido", e.target.value)} />
               </label>
-              <button type="button" onClick={() => quitarItem(i)} disabled={propio.items.length <= MINIMO}>
+              <button type="button" onClick={() => quitarItem(i)} disabled={propio.items.length <= MINIMO_PROPIO}>
                 Quitar
               </button>
             </div>
           ))}
-          <button type="button" onClick={agregarItem} disabled={propio.items.length >= MAXIMO}>
+          <button type="button" onClick={agregarItem} disabled={propio.items.length >= MAXIMO_PROPIO}>
             Agregar elemento
           </button>
         </div>
@@ -204,11 +184,11 @@ export default function PasoAPaso({ contextoBusqueda }) {
           <input type="number" min="1" value={r} onChange={(e) => setR(Number(e.target.value))} />
         </label>
         <button type="button" className="principal" onClick={fuente === "catalogo" ? ejecutarCatalogo : ejecutarPropio} disabled={cargando}>
-          Ejecutar paso a paso
+          Recalcular pasos
         </button>
       </fieldset>
       <p className="nota">
-        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r). Con pocas, la firma es corta y la estimación es burda: sirve para ver el proceso completo.
+        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r).
       </p>
 
       {cargando && <Cargando texto="Calculando el paso a paso…" />}
