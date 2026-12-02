@@ -147,6 +147,59 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
   return (
     <div className="etapas" style={{ marginTop: "1.25rem" }}>
+      {/* Estilos sobrios con borde en degradé animado para destacar la película buscada */}
+      <style>{`
+        @keyframes flujoDegradeBase {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
+
+        .tarjeta-base-degrade {
+          border: 2px solid transparent !important;
+          background-image:
+            linear-gradient(rgba(30, 41, 82, 0.14), rgba(14, 116, 144, 0.10)),
+            linear-gradient(120deg, #4159d2, #06b6d4, #6366f1, #4159d2);
+          background-origin: border-box;
+          background-clip: padding-box, border-box;
+          background-size: 100% 100%, 240% 240%;
+          animation: flujoDegradeBase 5s ease infinite;
+          box-shadow: 0 0 12px rgba(65, 89, 210, 0.18);
+        }
+
+        .col-base-header {
+          position: relative;
+          background: linear-gradient(135deg, rgba(65, 89, 210, 0.22), rgba(6, 182, 212, 0.16)) !important;
+          border-top: 2px solid #4159d2 !important;
+          border-left: 2px solid #4159d2 !important;
+          border-right: 2px solid #06b6d4 !important;
+          border-bottom: 2px solid rgba(6, 182, 212, 0.55) !important;
+        }
+
+        .col-base-celda {
+          background-color: rgba(65, 89, 210, 0.08) !important;
+          border-left: 2px solid rgba(65, 89, 210, 0.78) !important;
+          border-right: 2px solid rgba(6, 182, 212, 0.78) !important;
+          transition: background-color 0.2s ease;
+        }
+
+        .col-base-celda-ultima {
+          border-bottom: 2px solid #06b6d4 !important;
+        }
+
+        .insignia-base {
+          display: inline-block;
+          font-size: 0.68rem;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          padding: 1px 6px;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #4159d2, #0891b2);
+          color: #ffffff;
+          margin-bottom: 3px;
+        }
+      `}</style>
+
       {/* Stepper de los 5 pasos */}
       <nav
         aria-label="Pasos del algoritmo LSH"
@@ -252,12 +305,11 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
           {peliculasPaso1.map((p) => (
             <div
               key={p.id}
+              className="tarjeta-base-degrade"
               style={{
-                border: "1px solid rgba(65, 89, 210, 0.35)",
                 borderRadius: "14px",
                 padding: "14px",
                 marginTop: "10px",
-                background: "rgba(65, 89, 210, 0.05)",
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
@@ -297,7 +349,8 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         <section className="etapa">
           <p>
             Cada función hash <code>hᵢ</code> permuta los usuarios/shingles y extrae el <strong>mínimo</strong> para formar la firma MinHash de{" "}
-            <strong>n = {totalHashes}</strong> posiciones. Cuando dos películas tienen gustos parecidos, sus celdas coinciden en color y valor.
+            <strong>n = {totalHashes}</strong> posiciones. La columna resaltada con borde degradado es{" "}
+            <strong>{peliculaBase?.titulo}</strong> (referencia de comparación).
           </p>
 
           {/* Barra de control interactiva */}
@@ -421,15 +474,19 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                   return (
                     <div
                       key={p.id}
+                      className={esBase ? "tarjeta-base-degrade" : undefined}
                       style={{
                         padding: "10px",
                         borderRadius: "10px",
-                        border: esBase ? "2px solid #4159d2" : "1px solid rgba(128,128,128,0.28)",
-                        background: esBase ? "rgba(65, 89, 210, 0.08)" : "rgba(255,255,255,0.02)",
+                        border: esBase ? undefined : "1px solid rgba(128,128,128,0.28)",
+                        background: esBase ? undefined : "rgba(255,255,255,0.02)",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "6px", marginBottom: "4px" }}>
-                        <strong style={{ fontSize: "0.88rem" }}>{esBase ? `★ ${p.titulo}` : p.titulo}</strong>
+                        <strong style={{ fontSize: "0.88rem" }}>
+                          {esBase && <span className="insignia-base" style={{ marginRight: "6px" }}>BUSCADA</span>}
+                          {p.titulo}
+                        </strong>
                         {!esBase && (
                           <span
                             style={{
@@ -487,7 +544,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               </div>
             </div>
 
-            {/* Derecha: Cálculo en vivo y tabla acumulada */}
+            {/* Derecha: Cálculo en vivo y tabla acumulada con columna base destacada */}
             <div
               style={{
                 border: "1px solid rgba(128,128,128,0.28)",
@@ -517,21 +574,34 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               </div>
 
               <div className="tabla-scroll" style={{ maxHeight: "420px", overflowY: "auto" }}>
-                <table>
+                <table style={{ borderCollapse: "separate", borderSpacing: 0 }}>
                   <thead>
                     <tr>
                       <th>Hash</th>
-                      {peliculas.map((p) => (
-                        <th key={p.id} style={{ fontSize: "0.8rem" }}>
-                          {p.titulo.length > 20 ? `${p.titulo.slice(0, 20)}…` : p.titulo}
-                        </th>
-                      ))}
+                      {peliculas.map((p) => {
+                        const esBase = p.id === peliculaBase?.id;
+                        return (
+                          <th
+                            key={p.id}
+                            className={esBase ? "col-base-header" : undefined}
+                            style={{ fontSize: "0.8rem", verticalAlign: "bottom" }}
+                          >
+                            {esBase && (
+                              <div>
+                                <span className="insignia-base">★ Película buscada</span>
+                              </div>
+                            )}
+                            {p.titulo.length > 20 ? `${p.titulo.slice(0, 20)}…` : p.titulo}
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody>
                     {Array.from({ length: filasReveladas }, (_, i) => {
                       const valBase = peliculaBase?.firma?.[i];
                       const esFilaReciente = i === idxActual;
+                      const esUltimaFila = i === filasReveladas - 1;
 
                       return (
                         <tr
@@ -543,16 +613,22 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                         >
                           <td style={{ fontFamily: "monospace" }}>h{i + 1}</td>
                           {peliculas.map((p) => {
+                            const esBase = p.id === peliculaBase?.id;
                             const val = p.firma?.[i];
-                            const coincide = p.id !== peliculaBase?.id && val !== undefined && val === valBase;
+                            const coincide = !esBase && val !== undefined && val === valBase;
                             return (
                               <td
                                 key={p.id}
+                                className={
+                                  esBase
+                                    ? `col-base-celda ${esUltimaFila ? "col-base-celda-ultima" : ""}`
+                                    : undefined
+                                }
                                 style={{
                                   fontFamily: "monospace",
                                   background: coincide ? "rgba(26, 158, 114, 0.22)" : undefined,
                                   color: coincide ? "#1a9e72" : undefined,
-                                  fontWeight: coincide ? "bold" : undefined,
+                                  fontWeight: esBase || coincide ? "bold" : undefined,
                                 }}
                               >
                                 {val ?? "—"}
@@ -570,18 +646,19 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 3 */}
+      {/* PASO 3: BANDAS (con la película buscada destacada en degradé en cada banda) */}
       {paso === 2 && (
         <section className="etapa">
           <p>
             Cada firma de <strong>{totalHashes}</strong> filas se corta en <strong>b = {b}</strong> bandas de <strong>r = {r}</strong> filas.
-            Dos películas solo coinciden en una banda si sus <strong>{r} valores son idénticos</strong> (regla <strong>AND</strong>).
+            Dos películas solo coinciden en una banda si sus <strong>{r} valores son idénticos</strong> a los de{" "}
+            <strong>{peliculaBase?.titulo}</strong> (regla <strong>AND</strong>).
           </p>
 
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
               gap: "10px",
               marginTop: "12px",
             }}
@@ -598,34 +675,37 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                   key={banda.banda}
                   style={{
                     border: hayCoincidencia ? "2px solid #1a9e72" : "1px solid rgba(128,128,128,0.28)",
-                    background: hayCoincidencia ? "rgba(26, 158, 114, 0.1)" : "rgba(128,128,128,0.03)",
+                    background: hayCoincidencia ? "rgba(26, 158, 114, 0.08)" : "rgba(128,128,128,0.03)",
                     borderRadius: "12px",
                     padding: "10px",
                     fontSize: "0.84rem",
                   }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
                     <strong>Banda {banda.banda}</strong>
                     <span style={{ opacity: 0.7, fontFamily: "monospace", fontSize: "0.78rem" }}>
                       filas {banda.filas?.[0]}–{banda.filas?.[banda.filas.length - 1]}
                     </span>
                   </div>
-                  <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
                     {(banda.trozos || []).map((t) => {
                       const esBase = t.pelicula_id === peliculaBase?.id;
                       const coincide = !esBase && claveBase !== "" && t.valores.join(",") === claveBase;
                       return (
                         <li
                           key={t.pelicula_id}
+                          className={esBase ? "tarjeta-base-degrade" : undefined}
                           style={{
-                            padding: "2px 6px",
-                            borderRadius: "6px",
-                            background: coincide ? "rgba(26, 158, 114, 0.22)" : esBase ? "rgba(65, 89, 210, 0.12)" : "transparent",
+                            padding: "5px 8px",
+                            borderRadius: "8px",
+                            background: coincide ? "rgba(26, 158, 114, 0.22)" : undefined,
+                            border: coincide ? "1px solid rgba(26, 158, 114, 0.55)" : undefined,
                             fontWeight: esBase || coincide ? "bold" : "normal",
                           }}
                         >
-                          <span style={{ display: "block", fontSize: "0.78rem" }}>
-                            {t.titulo.length > 26 ? `${t.titulo.slice(0, 26)}…` : t.titulo}
+                          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", fontSize: "0.78rem" }}>
+                            <span>{t.titulo.length > 24 ? `${t.titulo.slice(0, 24)}…` : t.titulo}</span>
+                            {esBase && <span className="insignia-base" style={{ marginBottom: 0 }}>★ Base</span>}
                           </span>
                           <code style={{ fontSize: "0.8rem" }}>({(t.valores || []).join(", ")})</code>
                         </li>
