@@ -6,7 +6,7 @@ const NOMBRES_PASOS = [
   { titulo: "Firmas MinHash", sub: "Hashing y tiras de firma" },
   { titulo: "Bandas", sub: "b bandas de r filas (AND)" },
   { titulo: "Cubos (Buckets)", sub: "Colisiones y embudo (OR)" },
-  { titulo: "Curva S y Recomendaciones", sub: "Umbral, aceptación y descarte" },
+  { titulo: "Curva S y Recomendaciones", sub: "Descartadas vs. Escogidas" },
 ];
 
 const VELOCIDADES = [
@@ -46,6 +46,8 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     bandas = [],
     cubos_con_colision = [],
     candidatas = [],
+    jaccard_real = null,
+    estimaciones = [],
   } = resultado || {};
 
   const b = Number(resultado?.b ?? resultado?.parametros?.b ?? 0);
@@ -177,6 +179,81 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         .sort((x, y) => y.jaccardReal - x.jaccardReal)
     : candidatasNormalizadas;
 
+  // Evaluación completa de TODAS las películas comparadas frente a peliculaBase para el Paso 5
+  const evaluacionesPaso5 = useMemo(() => {
+    if (!peliculaBase) return [];
+
+    const idxBase = peliculas.findIndex((p) => p.id === peliculaBase.id);
+
+    return peliculasComparadas
+      .map((p, idxP) => {
+        // 1. Busca si fue candidata LSH
+        const cand = candidatasFiltradas.find(
+          (c) =>
+            (c.tituloA === peliculaBase.titulo && c.tituloB === p.titulo) ||
+            (c.tituloB === peliculaBase.titulo && c.tituloA === p.titulo)
+        );
+
+        // 2. Busca Jaccard real en la matriz o en estimaciones
+        let jReal = cand?.jaccardReal ?? null;
+        if (jReal === null && jaccard_real?.matriz && idxBase >= 0) {
+          const idxOtra = peliculas.findIndex((x) => x.id === p.id);
+          if (idxOtra >= 0) {
+            jReal = Number(jaccard_real.matriz[idxBase]?.[idxOtra] ?? 0);
+          }
+        }
+        if (jReal === null) {
+          const estObj = (estimaciones || []).find(
+            (e) =>
+              Array.isArray(e.par) &&
+              ((e.par[0] === peliculaBase.id && e.par[1] === p.id) ||
+                (e.par[1] === peliculaBase.id && e.par[0] === p.id))
+          );
+          jReal = estObj?.jaccard_real ?? 0;
+        }
+
+        // 3. Jaccard estimado por MinHash
+        let jEst = cand?.jaccardEst ?? null;
+        if (jEst === null && Array.isArray(peliculaBase.firma) && Array.isArray(p.firma) && p.firma.length > 0) {
+          const len = Math.min(peliculaBase.firma.length, p.firma.length);
+          let eq = 0;
+          for (let k = 0; k < len; k++) {
+            if (peliculaBase.firma[k] === p.firma[k]) eq++;
+          }
+          jEst = len > 0 ? eq / len : 0;
+        }
+
+        const esCandidataLSH = Boolean(cand);
+        const aceptada = jReal >= umbral;
+
+        return {
+          id: p.id,
+          titulo: p.titulo,
+          jaccardReal: jReal,
+          jaccardEst: jEst,
+          bandasComun: cand?.bandasComun ?? [],
+          esCandidataLSH,
+          aceptada,
+          motivoDescarte: !aceptada
+            ? esCandidataLSH
+              ? `Colisionó en cubos, pero Jaccard (${fmt(jReal, 3)}) < ${fmt(umbral, 2)}`
+              : `No alcanzó el umbral de Jaccard (${fmt(jReal, 3)} < ${fmt(umbral, 2)})`
+            : "",
+        };
+      })
+      .sort((a, bItem) => bItem.jaccardReal - a.jaccardReal);
+  }, [peliculaBase, peliculas, peliculasComparadas, candidatasFiltradas, jaccard_real, estimaciones, umbral]);
+
+  const peliculasDescartadas = useMemo(
+    () => evaluacionesPaso5.filter((item) => !item.aceptada),
+    [evaluacionesPaso5]
+  );
+
+  const peliculasEscogidas = useMemo(
+    () => evaluacionesPaso5.filter((item) => item.aceptada),
+    [evaluacionesPaso5]
+  );
+
   const totalPasos = NOMBRES_PASOS.length;
   const idxActual = Math.min(hashIdx, maxHashIdx);
   const filasReveladas = idxActual + 1;
@@ -184,11 +261,11 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const formulaActual = formulas_hash[idxActual];
 
   // Coordenadas SVG para la Curva en S (Paso 5)
-  const svgW = 640;
-  const svgH = 260;
+  const svgW = 680;
+  const svgH = 270;
   const padL = 48;
   const padR = 24;
-  const padT = 22;
+  const padT = 24;
   const padB = 38;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
@@ -873,15 +950,17 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 5: CURVA EN S (ACEPTACIÓN / DESCARTE) Y RECOMENDACIONES
+          PASO 5: CURVA EN S (IZQUIERDA: DESCARTADAS | DERECHA: ESCOGIDAS)
          ===================================================================== */}
       {paso === 4 && (
         <section className="etapa">
           <p>
             La <strong>Curva en S</strong> <span style={{ fontFamily: "monospace" }}>P(candidata) = 1 − (1 − s<sup>r</sup>)<sup>b</sup></span>{" "}
-            muestra el filtro final de LSH con <strong>b = {b}</strong> y <strong>r = {r}</strong>: las películas con similitud{" "}
-            <strong>s ≥ {fmt(umbral, 2)}</strong> quedan en la <strong>zona verde (Aceptadas)</strong>, mientras que las que caen por debajo{" "}
-            <strong>(s &lt; {fmt(umbral, 2)})</strong> quedan en la <strong>zona roja (Descartadas)</strong>.
+            divide el resultado en dos lados alrededor del umbral de Jaccard <strong>{fmt(umbral, 2)}</strong>: a la{" "}
+            <strong style={{ color: "#d64242" }}>izquierda quedan las descartadas</strong> (no cumplieron{" "}
+            <code>s ≥ {fmt(umbral, 2)}</code>) y a la{" "}
+            <strong style={{ color: "#1a9e72" }}>derecha quedan las escogidas</strong> (cumplieron{" "}
+            <code>s ≥ {fmt(umbral, 2)}</code>).
           </p>
 
           {/* Barra de control de la animación de la Curva en S */}
@@ -948,9 +1027,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               viewBox={`0 0 ${svgW} ${svgH}`}
               style={{ width: "100%", height: "auto", maxHeight: "290px", display: "block", overflow: "visible" }}
               role="img"
-              aria-label="Curva en S mostrando zona de descarte y zona de aceptación"
+              aria-label="Curva en S con películas descartadas a la izquierda y escogidas a la derecha"
             >
-              {/* Zona roja: Descartadas (s < umbral) */}
+              {/* Izquierda: Zona de Descartadas (s < umbral) */}
               <rect
                 x={toX(0)}
                 y={padT}
@@ -966,10 +1045,10 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 fontSize="11"
                 fontWeight="bold"
               >
-                ZONA DE DESCARTE (&lt; {fmt(umbral, 2)})
+                ← DESCARTADAS (&lt; {fmt(umbral, 2)})
               </text>
 
-              {/* Zona verde: Aceptadas (s >= umbral) */}
+              {/* Derecha: Zona de Escogidas (s >= umbral) */}
               <rect
                 x={toX(umbral)}
                 y={padT}
@@ -985,7 +1064,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 fontSize="11"
                 fontWeight="bold"
               >
-                ZONA ACEPTADA (≥ {fmt(umbral, 2)})
+                ESCOGIDAS (≥ {fmt(umbral, 2)}) →
               </text>
 
               {/* Rejilla horizontal y etiquetas Y */}
@@ -1039,7 +1118,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 </g>
               )}
 
-              {/* Línea vertical del umbral de aceptación */}
+              {/* Línea vertical divisoria del umbral de Jaccard */}
               <line
                 x1={toX(umbral)}
                 y1={padT}
@@ -1066,31 +1145,25 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 strokeWidth="1.5"
               />
 
-              {/* Puntos de las películas candidatas sobre la Curva en S */}
-              {candidatasFiltradas.map((c, idx) => {
-                const sVal = c.jaccardReal;
+              {/* Puntos de todas las películas evaluadas (Descartadas a la izq, Escogidas a la der) */}
+              {evaluacionesPaso5.map((item, idx) => {
+                const sVal = item.jaccardReal;
                 const pVal = probCurvaS(sVal, b, r);
                 const revelada = sBarrido >= sVal;
-                const aceptada = sVal >= umbral;
-                const tituloCorto =
-                  c.tituloA === peliculaBase?.titulo
-                    ? c.tituloB
-                    : c.tituloB === peliculaBase?.titulo
-                    ? c.tituloA
-                    : c.tituloB;
+                const aceptada = item.aceptada;
 
                 return (
                   <g
-                    key={idx}
+                    key={item.id}
                     style={{
-                      opacity: revelada ? 1 : 0.22,
-                      transition: "opacity 0.25s ease, transform 0.25s ease",
+                      opacity: revelada ? 1 : 0.2,
+                      transition: "opacity 0.25s ease",
                     }}
                   >
                     <circle
                       cx={toX(sVal)}
                       cy={toY(pVal)}
-                      r={revelada ? 6.5 : 4.5}
+                      r={revelada ? 6 : 4}
                       fill={aceptada ? "#1a9e72" : "#d64242"}
                       stroke="#ffffff"
                       strokeWidth="2"
@@ -1098,13 +1171,13 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                     {revelada && (
                       <text
                         x={toX(sVal)}
-                        y={toY(pVal) - 10}
-                        textAnchor={sVal > 0.78 ? "end" : sVal < 0.22 ? "start" : "middle"}
+                        y={toY(pVal) - (idx % 2 === 0 ? 10 : 21)}
+                        textAnchor={sVal > 0.78 ? "end" : sVal < 0.18 ? "start" : "middle"}
                         fill={aceptada ? "#1a9e72" : "#d64242"}
-                        fontSize="10.5"
+                        fontSize="10"
                         fontWeight="bold"
                       >
-                        {tituloCorto.length > 18 ? `${tituloCorto.slice(0, 18)}…` : tituloCorto} ({fmt(sVal, 2)})
+                        {item.titulo.length > 16 ? `${item.titulo.slice(0, 16)}…` : item.titulo} ({fmt(sVal, 2)})
                       </text>
                     )}
                   </g>
@@ -1116,108 +1189,165 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             </svg>
           </div>
 
-          {/* Tabla de candidatas que se van clasificando al pasar el barrido */}
-          {candidatasFiltradas.length === 0 ? (
-            <p className="vacio">No hubo coincidencias en cubos para «{peliculaBase?.titulo}».</p>
-          ) : (
-            <div className="tabla-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{peliculaObjetivo ? "Película candidata" : "Pareja candidata"}</th>
-                    <th>Bandas en común</th>
-                    <th>Jaccard real (s)</th>
-                    <th>Prob. Curva S</th>
-                    {peliculaObjetivo && <th>Decisión</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {candidatasFiltradas.map((c, i) => {
-                    const recomendada =
-                      c.tituloA === peliculaBase?.titulo
-                        ? c.tituloB
-                        : c.tituloB === peliculaBase?.titulo
-                        ? c.tituloA
-                        : `${c.tituloA} y ${c.tituloB}`;
-                    const pasaUmbral = c.jaccardReal >= umbral;
-                    const evaluada = sBarrido >= c.jaccardReal;
-                    const pCurva = probCurvaS(c.jaccardReal, b, r);
+          {/* Panel en 2 columnas: IZQUIERDA (Descartadas) vs DERECHA (Escogidas) */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: "16px",
+              alignItems: "start",
+            }}
+          >
+            {/* COLUMNA IZQUIERDA: PELÍCULAS DESCARTADAS (< umbral) */}
+            <div
+              style={{
+                border: "1px solid rgba(214, 66, 66, 0.4)",
+                borderRadius: "14px",
+                padding: "12px",
+                background: "rgba(214, 66, 66, 0.05)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                <strong style={{ color: "#d64242", fontSize: "0.98rem" }}>
+                  ✕ Descartadas (s &lt; {fmt(umbral, 2)})
+                </strong>
+                <span
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: "0.8rem",
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    background: "rgba(214, 66, 66, 0.18)",
+                    color: "#d64242",
+                    fontWeight: "bold",
+                  }}
+                >
+                  {peliculasDescartadas.length}
+                </span>
+              </div>
 
+              {peliculasDescartadas.length === 0 ? (
+                <p className="nota" style={{ fontSize: "0.85rem" }}>
+                  Todas las películas evaluadas cumplieron el umbral de Jaccard.
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {peliculasDescartadas.map((item) => {
+                    const evaluada = sBarrido >= item.jaccardReal;
                     return (
-                      <tr
-                        key={i}
+                      <div
+                        key={item.id}
                         style={{
-                          opacity: evaluada ? 1 : 0.42,
+                          padding: "9px 11px",
+                          borderRadius: "10px",
+                          border: "1px solid rgba(214, 66, 66, 0.3)",
+                          background: "rgba(255, 255, 255, 0.02)",
+                          opacity: evaluada ? 1 : 0.38,
                           transition: "opacity 0.25s ease",
                         }}
                       >
-                        <td>
-                          <strong>{recomendada}</strong>
-                        </td>
-                        <td style={{ fontFamily: "monospace" }}>
-                          {Array.isArray(c.bandasComun) ? `${c.bandasComun.length} (${c.bandasComun.join(", ")})` : c.bandasComun}
-                        </td>
-                        <td>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <span
-                              style={{
-                                display: "inline-block",
-                                width: "85px",
-                                height: "10px",
-                                borderRadius: "6px",
-                                background: "rgba(128,128,128,0.25)",
-                                overflow: "hidden",
-                              }}
-                            >
-                              <span
-                                style={{
-                                  display: "block",
-                                  height: "100%",
-                                  width: `${Math.min(100, c.jaccardReal * 100)}%`,
-                                  background: pasaUmbral ? "#1a9e72" : "#d64242",
-                                }}
-                              />
-                            </span>
-                            <strong style={{ fontFamily: "monospace" }}>{fmt(c.jaccardReal, 3)}</strong>
-                          </div>
-                        </td>
-                        <td style={{ fontFamily: "monospace" }}>{(pCurva * 100).toFixed(1)}%</td>
-                        {peliculaObjetivo && (
-                          <td>
-                            {!evaluada ? (
-                              <span
-                                style={{
-                                  padding: "3px 9px",
-                                  borderRadius: "999px",
-                                  fontSize: "0.78rem",
-                                  background: "rgba(128, 128, 128, 0.2)",
-                                }}
-                              >
-                                Pendiente (s = {fmt(c.jaccardReal, 2)})
-                              </span>
-                            ) : (
-                              <span
-                                style={{
-                                  padding: "3px 9px",
-                                  borderRadius: "999px",
-                                  fontSize: "0.8rem",
-                                  fontWeight: "bold",
-                                  background: pasaUmbral ? "rgba(26, 158, 114, 0.2)" : "rgba(214, 66, 66, 0.2)",
-                                  color: pasaUmbral ? "#1a9e72" : "#d64242",
-                                }}
-                              >
-                                {pasaUmbral ? `✓ Aceptada (≥ ${fmt(umbral, 2)})` : `✕ Descartada (< ${fmt(umbral, 2)})`}
-                              </span>
-                            )}
-                          </td>
-                        )}
-                      </tr>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", marginBottom: "4px" }}>
+                          <strong style={{ fontSize: "0.9rem" }}>{item.titulo}</strong>
+                          <span
+                            style={{
+                              fontFamily: "monospace",
+                              fontSize: "0.8rem",
+                              padding: "1px 6px",
+                              borderRadius: "6px",
+                              background: "rgba(214, 66, 66, 0.18)",
+                              color: "#d64242",
+                              fontWeight: "bold",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Jaccard {fmt(item.jaccardReal, 3)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.78rem", opacity: 0.78 }}>{item.motivoDescarte}</div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* COLUMNA DERECHA: PELÍCULAS ESCOGIDAS (>= umbral) */}
+            <div
+              style={{
+                border: "1px solid rgba(26, 158, 114, 0.45)",
+                borderRadius: "14px",
+                padding: "12px",
+                background: "rgba(26, 158, 114, 0.06)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                <strong style={{ color: "#1a9e72", fontSize: "0.98rem" }}>
+                  ✓ Escogidas / Recomendadas (s ≥ {fmt(umbral, 2)})
+                </strong>
+                <span
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: "0.8rem",
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    background: "rgba(26, 158, 114, 0.2)",
+                    color: "#1a9e72",
+                    fontWeight: "bold",
+                  }}
+                >
+                  {peliculasEscogidas.length}
+                </span>
+              </div>
+
+              {peliculasEscogidas.length === 0 ? (
+                <p className="nota" style={{ fontSize: "0.85rem" }}>
+                  Ninguna película alcanzó el umbral {fmt(umbral, 2)}. Prueba bajar el umbral de Jaccard.
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {peliculasEscogidas.map((item) => {
+                    const evaluada = sBarrido >= item.jaccardReal;
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          padding: "9px 11px",
+                          borderRadius: "10px",
+                          border: "1px solid rgba(26, 158, 114, 0.38)",
+                          background: "rgba(255, 255, 255, 0.02)",
+                          opacity: evaluada ? 1 : 0.38,
+                          transition: "opacity 0.25s ease",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", marginBottom: "4px" }}>
+                          <strong style={{ fontSize: "0.9rem" }}>{item.titulo}</strong>
+                          <span
+                            style={{
+                              fontFamily: "monospace",
+                              fontSize: "0.8rem",
+                              padding: "1px 6px",
+                              borderRadius: "6px",
+                              background: "rgba(26, 158, 114, 0.2)",
+                              color: "#1a9e72",
+                              fontWeight: "bold",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Jaccard {fmt(item.jaccardReal, 3)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.78rem", opacity: 0.82 }}>
+                          {item.bandasComun.length > 0
+                            ? `Coincidió en ${item.bandasComun.length} banda(s) (${item.bandasComun.join(", ")}) y superó el umbral ${fmt(umbral, 2)}`
+                            : `Superó el umbral de Jaccard (${fmt(item.jaccardReal, 3)} ≥ ${fmt(umbral, 2)})`}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       )}
 
