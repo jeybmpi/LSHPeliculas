@@ -4,18 +4,21 @@ import { useAccion } from "../hooks.js";
 import { fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
-import Venn from "./Venn.jsx";
 
-// Elegir una película y ver cuáles son parecidas, usando LSH.
-export default function Buscar() {
+export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [pelicula, setPelicula] = useState(null);
-  const [b, setB] = useState(40); // bandas
-  const [r, setR] = useState(3); // filas por banda
-  const [umbral, setUmbral] = useState(0.3); // Jaccard mínimo para mostrar una película como parecida
+  const [b, setB] = useState(40);
+  const [r, setR] = useState(3);
+  const [umbral, setUmbral] = useState(0.3);
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
   function buscar(elegida = pelicula) {
-    if (elegida) ejecutar(elegida.id, { b, r, umbral });
+    if (!elegida) return;
+    ejecutar(elegida.id, { b, r, umbral }).then((res) => {
+      if (res && onResultadoBusqueda) {
+        onResultadoBusqueda(elegida, res.parecidas || []);
+      }
+    });
   }
 
   function elegir(nueva) {
@@ -36,7 +39,12 @@ export default function Buscar() {
       <SelectorPeliculas onElegir={elegir} />
       {pelicula && (
         <p>
-          Película elegida: <strong>{pelicula.titulo}</strong>
+          Película elegida: <strong>{pelicula.titulo}</strong>{" "}
+          {onIrAPasoAPaso && (
+            <button type="button" onClick={onIrAPasoAPaso} style={{ marginLeft: "0.5rem" }}>
+              Ver paso a paso de esta búsqueda
+            </button>
+          )}
         </p>
       )}
 
@@ -85,7 +93,9 @@ export default function Buscar() {
               {datos.parecidas.map((p) => (
                 <li key={p.id}>
                   <span className="titulo-parecida">{p.titulo}</span>
-                  <Venn jaccard={p.jaccard} />
+                  <span className="barra" aria-hidden="true">
+                    <span style={{ width: `${Math.min(100, p.jaccard * 100)}%` }} />
+                  </span>
                   <span className="valor">Jaccard {fmt(p.jaccard, 2)}</span>
                 </li>
               ))}
@@ -93,7 +103,6 @@ export default function Buscar() {
           )}
           <p className="nota">
             El Jaccard mide qué parte de los usuarios que valoraron bien alguna de las dos películas coincide: 1 es idéntico, 0 no comparten ninguno.
-            En cada dibujo, el círculo rojo es la película elegida y el turquesa la parecida: lo que se solapa es lo que comparten.
           </p>
         </div>
       )}

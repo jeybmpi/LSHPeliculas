@@ -3,7 +3,6 @@ import { api } from "./api.js";
 import Buscar from "./componentes/Buscar.jsx";
 import Calculadora from "./componentes/Calculadora.jsx";
 import Comparacion from "./componentes/Comparacion.jsx";
-import Marca from "./componentes/Marca.jsx";
 import PasoAPaso from "./componentes/PasoAPaso.jsx";
 
 const PESTANAS = [
@@ -17,8 +16,8 @@ export default function App() {
   const [activa, setActiva] = useState("buscar");
   const [info, setInfo] = useState(null);
   const [errorInfo, setErrorInfo] = useState("");
+  const [contextoBusqueda, setContextoBusqueda] = useState(null); // { pelicula, parecidas }
 
-  // Datos generales de la API: de dónde vienen las películas y dónde se guardan los resultados
   useEffect(() => {
     api.info().then(setInfo).catch((e) => setErrorInfo(e.message));
   }, []);
@@ -28,7 +27,7 @@ export default function App() {
   return (
     <div className="aplicacion">
       <header className="cabecera">
-        <Marca />
+        <h1>Buscador de películas parecidas con LSH</h1>
         <p className="intro">
           Encuentra películas que les gustan a los mismos usuarios sin compararlas todas entre sí, con minhash y bandas (Jaccard).
         </p>
@@ -65,13 +64,22 @@ export default function App() {
         ))}
       </div>
 
-      {/* Todos los paneles quedan montados y solo se oculta el inactivo: así no se pierde lo que ya se calculó al cambiar de pestaña */}
       <main>
-        {PESTANAS.map(({ id, Componente }) => (
-          <div key={id} id={`panel-${id}`} role="tabpanel" aria-labelledby={`pestana-${id}`} hidden={activa !== id}>
-            <Componente />
-          </div>
-        ))}
+        <div id="panel-buscar" role="tabpanel" aria-labelledby="pestana-buscar" hidden={activa !== "buscar"}>
+          <Buscar
+            onResultadoBusqueda={(pelicula, parecidas) => setContextoBusqueda({ pelicula, parecidas })}
+            onIrAPasoAPaso={() => setActiva("paso")}
+          />
+        </div>
+        <div id="panel-paso" role="tabpanel" aria-labelledby="pestana-paso" hidden={activa !== "paso"}>
+          <PasoAPaso contextoBusqueda={contextoBusqueda} />
+        </div>
+        <div id="panel-comparar" role="tabpanel" aria-labelledby="pestana-comparar" hidden={activa !== "comparar"}>
+          <Comparacion />
+        </div>
+        <div id="panel-calculadora" role="tabpanel" aria-labelledby="pestana-calculadora" hidden={activa !== "calculadora"}>
+          <Calculadora />
+        </div>
       </main>
 
       <footer className="pie">

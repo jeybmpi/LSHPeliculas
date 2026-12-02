@@ -8,7 +8,6 @@ import SelectorPeliculas from "./SelectorPeliculas.jsx";
 const MINIMO = 2;
 const MAXIMO = 8;
 
-// Caso propio de ejemplo: los dos textos del caso B2 del enunciado y uno que no se parece a ninguno
 const CASO_INICIAL = {
   modo: "textos",
   k: 3,
@@ -19,20 +18,62 @@ const CASO_INICIAL = {
   ],
 };
 
-export default function PasoAPaso() {
-  const [fuente, setFuente] = useState("catalogo"); // "catalogo" o "propio"
-  const [seleccion, setSeleccion] = useState([]); // películas elegidas: [{ id, titulo }]
+export default function PasoAPaso({ contextoBusqueda }) {
+  const [fuente, setFuente] = useState("catalogo");
+  const [seleccion, setSeleccion] = useState([]);
   const [b, setB] = useState(4);
   const [r, setR] = useState(3);
   const [propio, setPropio] = useState(CASO_INICIAL);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
 
-  // Al abrir la pestaña se ejecuta el ejemplo por defecto (la saga de Star Wars), para no mostrar una pantalla vacía.
+  // Carga inicial por defecto (Star Wars) solo si aún no se ha buscado ninguna película
   useEffect(() => {
-    ejecutar({}).then((resultado) => {
-      if (resultado) setSeleccion(resultado.peliculas.map((p) => ({ id: p.id, titulo: p.titulo })));
-    });
+    if (!contextoBusqueda) {
+      ejecutar({}).then((resultado) => {
+        if (resultado) setSeleccion(resultado.peliculas.map((p) => ({ id: p.id, titulo: p.titulo })));
+      });
+    }
   }, []);
+
+  // Sincroniza automáticamente con la película buscada en "Buscar parecidas"
+  useEffect(() => {
+    if (!contextoBusqueda?.pelicula) return;
+
+    async function cargarDesdeBusqueda() {
+      const { pelicula, parecidas } = contextoBusqueda;
+      let lista = [{ id: pelicula.id, titulo: pelicula.titulo }];
+
+      for (const p of parecidas) {
+        if (lista.length >= 5) break;
+        if (!lista.some((item) => item.id === p.id)) {
+          lista.push({ id: p.id, titulo: p.titulo });
+        }
+      }
+
+      // El modo paso a paso exige mínimo 2 películas para poder formar parejas
+      if (lista.length < MINIMO) {
+        try {
+          const extra = await api.peliculas("", 5);
+          for (const p of extra) {
+            if (lista.length >= MINIMO) break;
+            if (!lista.some((item) => item.id === p.id)) {
+              lista.push({ id: p.id, titulo: p.titulo });
+            }
+          }
+        } catch {
+          // Si falla la consulta auxiliar, continúa con lo que haya
+        }
+      }
+
+      if (lista.length >= MINIMO) {
+        setFuente("catalogo");
+        setSeleccion(lista);
+        ejecutar({ ids: lista.map((p) => p.id), b, r });
+      }
+    }
+
+    cargarDesdeBusqueda();
+  }, [contextoBusqueda]);
 
   function ejecutarCatalogo() {
     ejecutar({ ids: seleccion.map((p) => p.id), b, r });
@@ -42,11 +83,9 @@ export default function PasoAPaso() {
     ejecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
   }
 
-  // ----- edición de la selección del catálogo -----
   const agregar = (pelicula) => setSeleccion([...seleccion, { id: pelicula.id, titulo: pelicula.titulo }]);
   const quitar = (id) => setSeleccion(seleccion.filter((p) => p.id !== id));
 
-  // ----- edición del caso propio -----
   const cambiarItem = (indice, campo, valor) =>
     setPropio({ ...propio, items: propio.items.map((item, i) => (i === indice ? { ...item, [campo]: valor } : item)) });
   const agregarItem = () => setPropio({ ...propio, items: [...propio.items, { nombre: "", contenido: "" }] });
