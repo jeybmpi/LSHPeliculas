@@ -147,7 +147,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
   return (
     <div className="etapas" style={{ marginTop: "1.25rem" }}>
-      {/* Estilos sobrios con borde en degradé animado para destacar la película buscada */}
+      {/* Estilos sobrios con borde en degradé animado (sin alterar el fondo de la tarjeta) */}
       <style>{`
         @keyframes flujoDegradeBase {
           0% { background-position: 0% 50%; }
@@ -156,15 +156,24 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         }
 
         .tarjeta-base-degrade {
-          border: 2px solid transparent !important;
-          background-image:
-            linear-gradient(rgba(30, 41, 82, 0.14), rgba(14, 116, 144, 0.10)),
-            linear-gradient(120deg, #4159d2, #06b6d4, #6366f1, #4159d2);
-          background-origin: border-box;
-          background-clip: padding-box, border-box;
-          background-size: 100% 100%, 240% 240%;
+          position: relative;
+          border: 1px solid transparent !important;
+          background: rgba(255, 255, 255, 0.02) !important;
+        }
+
+        .tarjeta-base-degrade::before {
+          content: "";
+          position: absolute;
+          inset: 0;
+          border-radius: inherit;
+          padding: 2px;
+          background: linear-gradient(120deg, #4159d2, #06b6d4, #6366f1, #4159d2);
+          background-size: 240% 240%;
           animation: flujoDegradeBase 5s ease infinite;
-          box-shadow: 0 0 12px rgba(65, 89, 210, 0.18);
+          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask-composite: exclude;
+          pointer-events: none;
         }
 
         .col-base-header {
@@ -479,7 +488,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                         padding: "10px",
                         borderRadius: "10px",
                         border: esBase ? undefined : "1px solid rgba(128,128,128,0.28)",
-                        background: esBase ? undefined : "rgba(255,255,255,0.02)",
+                        background: "rgba(255,255,255,0.02)",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "6px", marginBottom: "4px" }}>
