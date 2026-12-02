@@ -37,7 +37,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
     }
   }, []);
 
-  // Sincroniza automáticamente con la película buscada y TODAS sus parecidas encontradas
+  // Sincroniza automáticamente con la película buscada + hasta 7 parecidas (límite máximo de 8 de la API)
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
@@ -50,16 +50,16 @@ export default function PasoAPaso({ contextoBusqueda }) {
       setR(rActual);
       setPeliculaObjetivo(pelicula);
 
-      // Película buscada + todas las parecidas obtenidas en "Buscar parecidas"
+      // Película buscada + hasta 7 películas parecidas encontradas (total: 8 películas)
       const ids = [pelicula.id];
       for (const p of parecidas) {
-        if (ids.length >= 15) break;
+        if (ids.length >= 8) break;
         if (!ids.includes(p.id)) {
           ids.push(p.id);
         }
       }
 
-      // Solo si no hubo ninguna parecida, añadimos 1 para cumplir el mínimo de 2
+      // Si la búsqueda no arrojó parecidas, añade 1 película distinta para cumplir el mínimo de 2
       if (ids.length < 2) {
         try {
           const extra = await api.peliculas("", 5);
@@ -70,7 +70,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
             }
           }
         } catch {
-          // Ignora si falla
+          // Ignora si falla la consulta auxiliar
         }
       }
 
@@ -103,8 +103,8 @@ export default function PasoAPaso({ contextoBusqueda }) {
     <section aria-labelledby="titulo-paso">
       <h2 id="titulo-paso">Paso a paso</h2>
       <p className="intro">
-        Recorre las 5 etapas de LSH: de qué conjuntos parte, cómo calcula cada firma MinHash, cómo divide en bandas, qué cae en cada cubo
-        y qué películas recomienda al final.
+        Recorre las 5 etapas de LSH para tu búsqueda: de qué conjuntos de usuarios parte, cómo calcula cada firma MinHash, cómo divide en bandas,
+        qué cae en cada cubo y qué películas recomienda al final.
       </p>
 
       <div className="selector-fuente" role="group" aria-label="Con qué datos hacer el paso a paso">
@@ -127,11 +127,11 @@ export default function PasoAPaso({ contextoBusqueda }) {
         <div className="controles">
           {peliculaObjetivo ? (
             <p className="resumen">
-              Analizando el proceso de recomendación para: <strong>{peliculaObjetivo.titulo}</strong> ({idsCatalogo.length - 1} candidatas encontradas)
+              Mostrando el paso a paso de: <strong>{peliculaObjetivo.titulo}</strong> (junto con sus {idsCatalogo.length - 1} principales coincidencias)
             </p>
           ) : (
             <p className="nota">
-              Mostrando ejemplo por defecto del catálogo. Busca una película en <strong>Buscar parecidas</strong> para ver su recorrido aquí.
+              Mostrando ejemplo por defecto. Busca una película en <strong>Buscar parecidas</strong> para ver su recorrido real aquí.
             </p>
           )}
         </div>
