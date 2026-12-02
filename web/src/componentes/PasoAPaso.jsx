@@ -13,7 +13,6 @@ const CASO_INICIAL = {
   items: [
     { nombre: "Texto 1", contenido: "la nube permite alquilar recursos por demanda" },
     { nombre: "Texto 2", contenido: "la nube permite rentar recursos por demanda" },
-    { nombre: "Texto 3", contenido: "el perro corre por el parque cada mañana temprano" },
   ],
 };
 
