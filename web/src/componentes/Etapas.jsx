@@ -6,7 +6,7 @@ const NOMBRES_PASOS = [
   { titulo: "Firmas MinHash", sub: "Hashing y tiras de firma" },
   { titulo: "Bandas", sub: "b bandas de r filas (AND)" },
   { titulo: "Cubos (Buckets)", sub: "Colisiones y embudo (OR)" },
-  { titulo: "Recomendaciones", sub: "Jaccard real vs. estimado" },
+  { titulo: "Curva S y Recomendaciones", sub: "Umbral, aceptación y descarte" },
 ];
 
 const VELOCIDADES = [
@@ -21,6 +21,11 @@ const colorHash = (val) => {
   return `hsl(${Math.round(hue)} 68% 52%)`;
 };
 
+const probCurvaS = (s, b, r) => {
+  if (!b || !r) return 0;
+  return 1 - Math.pow(1 - Math.pow(s, r), b);
+};
+
 export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3 }) {
   const [paso, setPaso] = useState(0);
   const [reproducirTour, setReproducirTour] = useState(false);
@@ -29,6 +34,10 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const [hashIdx, setHashIdx] = useState(0);
   const [animandoMinHash, setAnimandoMinHash] = useState(false);
   const [velocidad, setVelocidad] = useState(1);
+
+  // Estados de la animación de la Curva en S (Paso 5)
+  const [sBarrido, setSBarrido] = useState(1);
+  const [animandoCurvaS, setAnimandoCurvaS] = useState(false);
 
   const {
     peliculas: peliculasRaw = [],
@@ -39,8 +48,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     candidatas = [],
   } = resultado || {};
 
-  const b = resultado?.b ?? resultado?.parametros?.b ?? 0;
-  const r = resultado?.r ?? resultado?.parametros?.r ?? 0;
+  const b = Number(resultado?.b ?? resultado?.parametros?.b ?? 0);
+  const r = Number(resultado?.r ?? resultado?.parametros?.r ?? 0);
+  const umbralTeorico = b > 0 && r > 0 ? Math.pow(1 / b, 1 / r) : umbral;
 
   // Asegura que cada película tenga su vector `firma` completo
   const peliculas = useMemo(() => {
@@ -58,7 +68,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     Number(resultado?.n_funciones) || 0,
     Number(resultado?.parametros?.n_hashes) || 0,
     peliculas[0]?.firma?.length || 0,
-    (Number(b) || 0) * (Number(r) || 0),
+    b * r,
     1
   );
   const maxHashIdx = totalHashes - 1;
@@ -69,9 +79,11 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     setReproducirTour(false);
     setHashIdx(0);
     setAnimandoMinHash(false);
+    setSBarrido(0);
+    setAnimandoCurvaS(false);
   }, [resultado]);
 
-  // Arranca la animación automáticamente al entrar al Paso 2
+  // Arranca animaciones automáticamente al entrar al Paso 2 o al Paso 5
   useEffect(() => {
     if (paso === 1 && maxHashIdx > 0) {
       setHashIdx(0);
@@ -79,9 +91,16 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     } else {
       setAnimandoMinHash(false);
     }
+
+    if (paso === 4) {
+      setSBarrido(0);
+      setAnimandoCurvaS(true);
+    } else {
+      setAnimandoCurvaS(false);
+    }
   }, [paso, maxHashIdx]);
 
-  // Temporizador de avance de la barra MinHash
+  // Temporizador de avance de la barra MinHash (Paso 2)
   useEffect(() => {
     if (!animandoMinHash) return;
     if (hashIdx >= maxHashIdx) {
@@ -100,6 +119,25 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
     return () => clearTimeout(timer);
   }, [animandoMinHash, hashIdx, maxHashIdx, totalHashes, velocidad]);
+
+  // Temporizador de barrido de la Curva en S (Paso 5)
+  useEffect(() => {
+    if (!animandoCurvaS) return;
+    if (sBarrido >= 1) {
+      setAnimandoCurvaS(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSBarrido((prev) => {
+        const sig = Math.min(1, Number((prev + 0.015).toFixed(3)));
+        if (sig >= 1) setAnimandoCurvaS(false);
+        return sig;
+      });
+    }, 35);
+
+    return () => clearTimeout(timer);
+  }, [animandoCurvaS, sBarrido]);
 
   // Tour guiado entre pasos
   useEffect(() => {
@@ -145,9 +183,44 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const enElFinal = idxActual >= maxHashIdx;
   const formulaActual = formulas_hash[idxActual];
 
+  // Coordenadas SVG para la Curva en S (Paso 5)
+  const svgW = 640;
+  const svgH = 260;
+  const padL = 48;
+  const padR = 24;
+  const padT = 22;
+  const padB = 38;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const toX = (s) => padL + s * plotW;
+  const toY = (p) => padT + (1 - p) * plotH;
+
+  const pathCurvaS = useMemo(() => {
+    const pts = [];
+    for (let i = 0; i <= 100; i++) {
+      const s = i / 100;
+      const p = probCurvaS(s, b, r);
+      pts.push(`${i === 0 ? "M" : "L"} ${toX(s).toFixed(1)} ${toY(p).toFixed(1)}`);
+    }
+    return pts.join(" ");
+  }, [b, r]);
+
+  const pathCurvaSProgreso = useMemo(() => {
+    const pasos = Math.max(1, Math.round(sBarrido * 100));
+    const pts = [];
+    for (let i = 0; i <= pasos; i++) {
+      const s = Math.min(sBarrido, i / 100);
+      const p = probCurvaS(s, b, r);
+      pts.push(`${i === 0 ? "M" : "L"} ${toX(s).toFixed(1)} ${toY(p).toFixed(1)}`);
+    }
+    return pts.join(" ");
+  }, [sBarrido, b, r]);
+
+  const probActualS = probCurvaS(sBarrido, b, r);
+
   return (
     <div className="etapas" style={{ marginTop: "1.25rem" }}>
-      {/* Estilos sobrios con borde en degradé animado (sin alterar el fondo de la tarjeta) */}
+      {/* Estilos sobrios con borde en degradé animado */}
       <style>{`
         @keyframes flujoDegradeBase {
           0% { background-position: 0% 50%; }
@@ -300,7 +373,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </div>
       </div>
 
-      {/* PASO 1 */}
+      {/* =====================================================================
+          PASO 1: CONJUNTOS DE PARTIDA
+         ===================================================================== */}
       {paso === 0 && (
         <section className="etapa">
           <p>
@@ -353,7 +428,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 2: MINHASH INTERACTIVO */}
+      {/* =====================================================================
+          PASO 2: FIRMAS MINHASH
+         ===================================================================== */}
       {paso === 1 && (
         <section className="etapa">
           <p>
@@ -455,7 +532,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               alignItems: "start",
             }}
           >
-            {/* Izquierda: Película buscada + películas parecidas con tiras animadas */}
+            {/* Izquierda: Película buscada + películas parecidas */}
             <div
               style={{
                 border: "1px solid rgba(128,128,128,0.28)",
@@ -553,7 +630,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               </div>
             </div>
 
-            {/* Derecha: Cálculo en vivo y tabla acumulada con columna base destacada */}
+            {/* Derecha: Cálculo en vivo y tabla acumulada */}
             <div
               style={{
                 border: "1px solid rgba(128,128,128,0.28)",
@@ -655,7 +732,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 3: BANDAS (con la película buscada destacada en degradé en cada banda) */}
+      {/* =====================================================================
+          PASO 3: BANDAS
+         ===================================================================== */}
       {paso === 2 && (
         <section className="etapa">
           <p>
@@ -728,7 +807,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 4 */}
+      {/* =====================================================================
+          PASO 4: CUBOS Y EMBUDO
+         ===================================================================== */}
       {paso === 3 && (
         <section className="etapa">
           <p>
@@ -791,15 +872,251 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         </section>
       )}
 
-      {/* PASO 5 */}
+      {/* =====================================================================
+          PASO 5: CURVA EN S (ACEPTACIÓN / DESCARTE) Y RECOMENDACIONES
+         ===================================================================== */}
       {paso === 4 && (
         <section className="etapa">
           <p>
-            {peliculaObjetivo
-              ? `Para las candidatas que compartieron cubo con «${peliculaBase?.titulo}», LSH verifica su similitud de Jaccard real frente al umbral (${fmt(umbral, 2)}):`
-              : "Las parejas que comparten al menos un cubo se verifican con el Jaccard real frente al estimado por la firma MinHash."}
+            La <strong>Curva en S</strong> <span style={{ fontFamily: "monospace" }}>P(candidata) = 1 − (1 − s<sup>r</sup>)<sup>b</sup></span>{" "}
+            muestra el filtro final de LSH con <strong>b = {b}</strong> y <strong>r = {r}</strong>: las películas con similitud{" "}
+            <strong>s ≥ {fmt(umbral, 2)}</strong> quedan en la <strong>zona verde (Aceptadas)</strong>, mientras que las que caen por debajo{" "}
+            <strong>(s &lt; {fmt(umbral, 2)})</strong> quedan en la <strong>zona roja (Descartadas)</strong>.
           </p>
 
+          {/* Barra de control de la animación de la Curva en S */}
+          <div
+            role="group"
+            aria-label="Animación de la Curva en S"
+            style={{
+              display: "flex",
+              gap: "10px",
+              flexWrap: "wrap",
+              alignItems: "center",
+              margin: "12px 0 14px",
+              padding: "10px 12px",
+              border: "1px solid rgba(128,128,128,0.28)",
+              borderRadius: "12px",
+              background: "rgba(128,128,128,0.06)",
+            }}
+          >
+            <button
+              type="button"
+              className="principal"
+              onClick={() => {
+                if (animandoCurvaS) {
+                  setAnimandoCurvaS(false);
+                } else {
+                  if (sBarrido >= 1) setSBarrido(0);
+                  setAnimandoCurvaS(true);
+                }
+              }}
+            >
+              {animandoCurvaS ? "❚❚ Pausar barrido" : sBarrido >= 1 ? "↻ Repetir barrido" : "▶ Animar Curva S"}
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={sBarrido}
+              onChange={(e) => {
+                setAnimandoCurvaS(false);
+                setSBarrido(Number(e.target.value));
+              }}
+              style={{ flex: 1, minWidth: "150px", accentColor: "#4159d2", cursor: "pointer" }}
+              aria-label="Similitud s en la Curva en S"
+            />
+
+            <span style={{ fontFamily: "monospace", fontSize: "0.88rem" }}>
+              s = <strong>{fmt(sBarrido, 2)}</strong> · P(cand) = <strong>{(probActualS * 100).toFixed(1)}%</strong>
+            </span>
+          </div>
+
+          {/* Gráfica SVG interactiva de la Curva en S */}
+          <div
+            style={{
+              border: "1px solid rgba(128,128,128,0.28)",
+              borderRadius: "14px",
+              padding: "12px",
+              marginBottom: "1.25rem",
+              background: "rgba(128,128,128,0.03)",
+            }}
+          >
+            <svg
+              viewBox={`0 0 ${svgW} ${svgH}`}
+              style={{ width: "100%", height: "auto", maxHeight: "290px", display: "block", overflow: "visible" }}
+              role="img"
+              aria-label="Curva en S mostrando zona de descarte y zona de aceptación"
+            >
+              {/* Zona roja: Descartadas (s < umbral) */}
+              <rect
+                x={toX(0)}
+                y={padT}
+                width={Math.max(0, toX(umbral) - toX(0))}
+                height={plotH}
+                fill="rgba(214, 66, 66, 0.10)"
+              />
+              <text
+                x={toX(umbral / 2)}
+                y={padT + 16}
+                textAnchor="middle"
+                fill="#d64242"
+                fontSize="11"
+                fontWeight="bold"
+              >
+                ZONA DE DESCARTE (&lt; {fmt(umbral, 2)})
+              </text>
+
+              {/* Zona verde: Aceptadas (s >= umbral) */}
+              <rect
+                x={toX(umbral)}
+                y={padT}
+                width={Math.max(0, toX(1) - toX(umbral))}
+                height={plotH}
+                fill="rgba(26, 158, 114, 0.12)"
+              />
+              <text
+                x={toX((umbral + 1) / 2)}
+                y={padT + 16}
+                textAnchor="middle"
+                fill="#1a9e72"
+                fontSize="11"
+                fontWeight="bold"
+              >
+                ZONA ACEPTADA (≥ {fmt(umbral, 2)})
+              </text>
+
+              {/* Rejilla horizontal y etiquetas Y */}
+              {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+                <g key={v}>
+                  <line
+                    x1={padL}
+                    y1={toY(v)}
+                    x2={svgW - padR}
+                    y2={toY(v)}
+                    stroke="rgba(128,128,128,0.22)"
+                    strokeDasharray="3 3"
+                  />
+                  <text x={padL - 8} y={toY(v) + 4} textAnchor="end" fill="currentColor" opacity="0.7" fontSize="11">
+                    {Math.round(v * 100)}%
+                  </text>
+                </g>
+              ))}
+
+              {/* Etiquetas eje X */}
+              {[0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => (
+                <text key={v} x={toX(v)} y={svgH - 12} textAnchor="middle" fill="currentColor" opacity="0.7" fontSize="11">
+                  {v.toFixed(1)}
+                </text>
+              ))}
+              <text x={padL + plotW / 2} y={svgH - 1} textAnchor="middle" fill="currentColor" opacity="0.75" fontSize="11">
+                Similitud de Jaccard (s)
+              </text>
+
+              {/* Línea umbral teórico t ≈ (1/b)^(1/r) */}
+              {umbralTeorico > 0 && umbralTeorico < 1 && (
+                <g>
+                  <line
+                    x1={toX(umbralTeorico)}
+                    y1={padT}
+                    x2={toX(umbralTeorico)}
+                    y2={padT + plotH}
+                    stroke="#f59e0b"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 4"
+                  />
+                  <text
+                    x={toX(umbralTeorico) + 4}
+                    y={padT + plotH - 8}
+                    fill="#f59e0b"
+                    fontSize="10"
+                    fontWeight="bold"
+                  >
+                    t≈{fmt(umbralTeorico, 2)}
+                  </text>
+                </g>
+              )}
+
+              {/* Línea vertical del umbral de aceptación */}
+              <line
+                x1={toX(umbral)}
+                y1={padT}
+                x2={toX(umbral)}
+                y2={padT + plotH}
+                stroke="#1a9e72"
+                strokeWidth="2"
+                strokeDasharray="5 3"
+              />
+
+              {/* Curva S completa tenue de guía */}
+              <path d={pathCurvaS} fill="none" stroke="rgba(65, 89, 210, 0.25)" strokeWidth="2.5" />
+
+              {/* Curva S recorrida por la animación */}
+              <path d={pathCurvaSProgreso} fill="none" stroke="#4159d2" strokeWidth="3.5" strokeLinecap="round" />
+
+              {/* Línea vertical del barrido actual */}
+              <line
+                x1={toX(sBarrido)}
+                y1={padT}
+                x2={toX(sBarrido)}
+                y2={padT + plotH}
+                stroke="#06b6d4"
+                strokeWidth="1.5"
+              />
+
+              {/* Puntos de las películas candidatas sobre la Curva en S */}
+              {candidatasFiltradas.map((c, idx) => {
+                const sVal = c.jaccardReal;
+                const pVal = probCurvaS(sVal, b, r);
+                const revelada = sBarrido >= sVal;
+                const aceptada = sVal >= umbral;
+                const tituloCorto =
+                  c.tituloA === peliculaBase?.titulo
+                    ? c.tituloB
+                    : c.tituloB === peliculaBase?.titulo
+                    ? c.tituloA
+                    : c.tituloB;
+
+                return (
+                  <g
+                    key={idx}
+                    style={{
+                      opacity: revelada ? 1 : 0.22,
+                      transition: "opacity 0.25s ease, transform 0.25s ease",
+                    }}
+                  >
+                    <circle
+                      cx={toX(sVal)}
+                      cy={toY(pVal)}
+                      r={revelada ? 6.5 : 4.5}
+                      fill={aceptada ? "#1a9e72" : "#d64242"}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                    {revelada && (
+                      <text
+                        x={toX(sVal)}
+                        y={toY(pVal) - 10}
+                        textAnchor={sVal > 0.78 ? "end" : sVal < 0.22 ? "start" : "middle"}
+                        fill={aceptada ? "#1a9e72" : "#d64242"}
+                        fontSize="10.5"
+                        fontWeight="bold"
+                      >
+                        {tituloCorto.length > 18 ? `${tituloCorto.slice(0, 18)}…` : tituloCorto} ({fmt(sVal, 2)})
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Cabezal móvil sobre la curva */}
+              <circle cx={toX(sBarrido)} cy={toY(probActualS)} r="5.5" fill="#06b6d4" stroke="#ffffff" strokeWidth="2" />
+            </svg>
+          </div>
+
+          {/* Tabla de candidatas que se van clasificando al pasar el barrido */}
           {candidatasFiltradas.length === 0 ? (
             <p className="vacio">No hubo coincidencias en cubos para «{peliculaBase?.titulo}».</p>
           ) : (
@@ -807,11 +1124,11 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               <table>
                 <thead>
                   <tr>
-                    <th>{peliculaObjetivo ? "Película recomendada" : "Pareja candidata"}</th>
+                    <th>{peliculaObjetivo ? "Película candidata" : "Pareja candidata"}</th>
                     <th>Bandas en común</th>
-                    <th>Jaccard real (exacto)</th>
-                    <th>Jaccard estimado (MinHash)</th>
-                    {peliculaObjetivo && <th>Veredicto</th>}
+                    <th>Jaccard real (s)</th>
+                    <th>Prob. Curva S</th>
+                    {peliculaObjetivo && <th>Decisión</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -823,9 +1140,17 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                         ? c.tituloA
                         : `${c.tituloA} y ${c.tituloB}`;
                     const pasaUmbral = c.jaccardReal >= umbral;
+                    const evaluada = sBarrido >= c.jaccardReal;
+                    const pCurva = probCurvaS(c.jaccardReal, b, r);
 
                     return (
-                      <tr key={i}>
+                      <tr
+                        key={i}
+                        style={{
+                          opacity: evaluada ? 1 : 0.42,
+                          transition: "opacity 0.25s ease",
+                        }}
+                      >
                         <td>
                           <strong>{recomendada}</strong>
                         </td>
@@ -837,7 +1162,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                             <span
                               style={{
                                 display: "inline-block",
-                                width: "90px",
+                                width: "85px",
                                 height: "10px",
                                 borderRadius: "6px",
                                 background: "rgba(128,128,128,0.25)",
@@ -849,55 +1174,41 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                                   display: "block",
                                   height: "100%",
                                   width: `${Math.min(100, c.jaccardReal * 100)}%`,
-                                  background: "#0d9c86",
+                                  background: pasaUmbral ? "#1a9e72" : "#d64242",
                                 }}
                               />
                             </span>
                             <strong style={{ fontFamily: "monospace" }}>{fmt(c.jaccardReal, 3)}</strong>
                           </div>
                         </td>
-                        <td>
-                          {c.jaccardEst !== null ? (
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <span
-                                style={{
-                                  display: "inline-block",
-                                  width: "90px",
-                                  height: "10px",
-                                  borderRadius: "6px",
-                                  background: "rgba(128,128,128,0.25)",
-                                  overflow: "hidden",
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    display: "block",
-                                    height: "100%",
-                                    width: `${Math.min(100, c.jaccardEst * 100)}%`,
-                                    background: "#eb6b48",
-                                  }}
-                                />
-                              </span>
-                              <span style={{ fontFamily: "monospace" }}>{fmt(c.jaccardEst, 3)}</span>
-                            </div>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
+                        <td style={{ fontFamily: "monospace" }}>{(pCurva * 100).toFixed(1)}%</td>
                         {peliculaObjetivo && (
                           <td>
-                            <span
-                              style={{
-                                padding: "3px 9px",
-                                borderRadius: "999px",
-                                fontSize: "0.8rem",
-                                fontWeight: "bold",
-                                background: pasaUmbral ? "rgba(26, 158, 114, 0.2)" : "rgba(214, 66, 66, 0.2)",
-                                color: pasaUmbral ? "#1a9e72" : "#d64242",
-                              }}
-                            >
-                              {pasaUmbral ? `Recomendada (≥ ${fmt(umbral, 2)})` : `Descartada (< ${fmt(umbral, 2)})`}
-                            </span>
+                            {!evaluada ? (
+                              <span
+                                style={{
+                                  padding: "3px 9px",
+                                  borderRadius: "999px",
+                                  fontSize: "0.78rem",
+                                  background: "rgba(128, 128, 128, 0.2)",
+                                }}
+                              >
+                                Pendiente (s = {fmt(c.jaccardReal, 2)})
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  padding: "3px 9px",
+                                  borderRadius: "999px",
+                                  fontSize: "0.8rem",
+                                  fontWeight: "bold",
+                                  background: pasaUmbral ? "rgba(26, 158, 114, 0.2)" : "rgba(214, 66, 66, 0.2)",
+                                  color: pasaUmbral ? "#1a9e72" : "#d64242",
+                                }}
+                              >
+                                {pasaUmbral ? `✓ Aceptada (≥ ${fmt(umbral, 2)})` : `✕ Descartada (< ${fmt(umbral, 2)})`}
+                              </span>
+                            )}
                           </td>
                         )}
                       </tr>
