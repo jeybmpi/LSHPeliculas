@@ -193,7 +193,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     const idxBase = peliculas.findIndex((p) => p.id === peliculaBase.id);
 
     return peliculasComparadas
-      .map((p, idxP) => {
+      .map((p) => {
         // 1. Busca si fue candidata LSH
         const cand = candidatasFiltradas.find(
           (c) =>
@@ -248,7 +248,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             : "",
         };
       })
-      .sort((a, bItem) => bItem.jaccardReal - aItem.jaccardReal);
+      .sort((aItem, bItem) => bItem.jaccardReal - aItem.jaccardReal);
   }, [peliculaBase, peliculas, peliculasComparadas, candidatasFiltradas, jaccard_real, estimaciones, umbral]);
 
   const peliculasDescartadas = useMemo(
