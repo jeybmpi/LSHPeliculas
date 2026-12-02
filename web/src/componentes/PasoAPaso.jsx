@@ -18,7 +18,7 @@ const CASO_INICIAL = {
 };
 
 export default function PasoAPaso({ contextoBusqueda }) {
-  const [fuente, setFuente] = useState("catalogo"); // "catalogo" o "propio"
+  const [fuente, setFuente] = useState("catalogo");
   const [idsCatalogo, setIdsCatalogo] = useState([]);
   const [peliculaObjetivo, setPeliculaObjetivo] = useState(null);
   const [b, setB] = useState(40);
@@ -37,7 +37,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
     }
   }, []);
 
-  // Sincroniza automáticamente con la película buscada en "Buscar parecidas"
+  // Sincroniza automáticamente con la película buscada y TODAS sus parecidas encontradas
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
@@ -50,28 +50,28 @@ export default function PasoAPaso({ contextoBusqueda }) {
       setR(rActual);
       setPeliculaObjetivo(pelicula);
 
-      // Película buscada + hasta 4 parecidas encontradas
+      // Película buscada + todas las parecidas obtenidas en "Buscar parecidas"
       const ids = [pelicula.id];
       for (const p of parecidas) {
-        if (ids.length >= 5) break;
+        if (ids.length >= 15) break;
         if (!ids.includes(p.id)) {
           ids.push(p.id);
         }
       }
 
-      // Añadimos 1 película de contraste que no esté en las parecidas
-      try {
-        const extra = await api.peliculas("", 15);
-        for (const p of extra) {
-          if (ids.length >= 6) break;
-          const esParecida = parecidas.some((par) => par.id === p.id);
-          if (!ids.includes(p.id) && !esParecida) {
-            ids.push(p.id);
-            break;
+      // Solo si no hubo ninguna parecida, añadimos 1 para cumplir el mínimo de 2
+      if (ids.length < 2) {
+        try {
+          const extra = await api.peliculas("", 5);
+          for (const p of extra) {
+            if (!ids.includes(p.id)) {
+              ids.push(p.id);
+              break;
+            }
           }
+        } catch {
+          // Ignora si falla
         }
-      } catch {
-        // Continúa si falla la consulta auxiliar
       }
 
       if (ids.length >= 2) {
@@ -127,7 +127,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
         <div className="controles">
           {peliculaObjetivo ? (
             <p className="resumen">
-              Analizando el proceso de recomendación para: <strong>{peliculaObjetivo.titulo}</strong>
+              Analizando el proceso de recomendación para: <strong>{peliculaObjetivo.titulo}</strong> ({idsCatalogo.length - 1} candidatas encontradas)
             </p>
           ) : (
             <p className="nota">
