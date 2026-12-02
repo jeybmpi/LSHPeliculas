@@ -10,9 +10,9 @@ const NOMBRES_PASOS = [
 ];
 
 const VELOCIDADES = [
-  { label: "Lenta", x: 0.5 },
+  { label: "Lenta", x: 0.4 },
   { label: "Normal", x: 1 },
-  { label: "Rápida", x: 2 },
+  { label: "Rápida", x: 2.5 },
 ];
 
 /** Genera un color HSL consistente a partir del valor numérico del hash */
@@ -22,125 +22,14 @@ const colorHash = (val) => {
   return `hsl(${Math.round(hue)} 68% 52%)`;
 };
 
-/** Línea de tiempo interactiva con Play, Pausa, Paso a paso, Deslizador y Velocidad */
-function useTimeline(total, baseMs) {
-  const last = Math.max(total - 1, 0);
-  const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
-
-  useEffect(() => {
-    setT(0);
-    setPlaying(false);
-  }, [total]);
-
-  const cur = Math.min(t, last);
-
-  useEffect(() => {
-    if (!playing) return;
-    if (cur >= last) {
-      setPlaying(false);
-      return;
-    }
-    const id = setTimeout(() => {
-      setT(cur + 1);
-      if (cur + 1 >= last) setPlaying(false);
-    }, baseMs / speed);
-    return () => clearTimeout(id);
-  }, [playing, cur, last, baseMs, speed]);
-
-  const atEnd = cur >= last;
-
-  return {
-    t: cur,
-    last,
-    total,
-    playing,
-    speed,
-    atEnd,
-    setSpeed,
-    toggle: () => {
-      if (playing) setPlaying(false);
-      else {
-        if (atEnd) setT(0);
-        setPlaying(last > 0);
-      }
-    },
-    prev: () => {
-      setPlaying(false);
-      setT((v) => Math.max(Math.min(v, last) - 1, 0));
-    },
-    next: () => {
-      setPlaying(false);
-      setT((v) => Math.min(Math.min(v, last) + 1, last));
-    },
-    seek: (v) => {
-      setPlaying(false);
-      setT(Math.min(Math.max(v, 0), last));
-    },
-    resetAndPlay: () => {
-      setT(0);
-      setPlaying(last > 0);
-    },
-  };
-}
-
-function ControlesAnimacion({ tl, etiqueta = "Fila" }) {
-  return (
-    <div
-      role="group"
-      aria-label="Control de la animación"
-      style={{
-        display: "flex",
-        gap: "8px",
-        flexWrap: "wrap",
-        alignItems: "center",
-        margin: "12px 0 16px",
-        padding: "10px 12px",
-        border: "1px solid rgba(128,128,128,0.28)",
-        borderRadius: "12px",
-        background: "rgba(128,128,128,0.06)",
-      }}
-    >
-      <button type="button" onClick={tl.prev} disabled={tl.t === 0}>
-        ← Atrás
-      </button>
-      <button type="button" className="principal" onClick={tl.toggle} disabled={tl.last === 0}>
-        {tl.playing ? "❚❚ Pausar" : tl.atEnd ? "↻ Repetir" : "▶ Reproducir"}
-      </button>
-      <button type="button" onClick={tl.next} disabled={tl.atEnd}>
-        Adelante →
-      </button>
-      <input
-        type="range"
-        min={0}
-        max={tl.last}
-        step={1}
-        value={tl.t}
-        onChange={(e) => tl.seek(Number(e.target.value))}
-        style={{ flex: 1, minWidth: "130px", accentColor: "#4159d2" }}
-        aria-label="Progreso de la animación"
-      />
-      <span style={{ fontFamily: "monospace", fontSize: "0.9rem", minWidth: "85px", textAlign: "right" }}>
-        {etiqueta} {tl.t + 1} / {tl.total}
-      </span>
-      <label style={{ display: "flex", gap: "6px", alignItems: "center", fontSize: "0.85rem" }}>
-        Velocidad
-        <select value={tl.speed} onChange={(e) => tl.setSpeed(Number(e.target.value))}>
-          {VELOCIDADES.map((o) => (
-            <option key={o.x} value={o.x}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
-  );
-}
-
 export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3 }) {
   const [paso, setPaso] = useState(0);
-  const [reproducirPaso, setReproducirPaso] = useState(false);
+  const [reproducirTour, setReproducirTour] = useState(false);
+
+  // Estados independientes y directos para la animación del Paso 2 (MinHash)
+  const [hashIdx, setHashIdx] = useState(0);
+  const [animandoMinHash, setAnimandoMinHash] = useState(false);
+  const [velocidad, setVelocidad] = useState(1);
 
   const {
     peliculas = [],
@@ -149,50 +38,75 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     candidatas = [],
     b = 0,
     r = 0,
-    n_funciones = 0,
   } = resultado || {};
 
-  // Al cambiar de búsqueda, vuelve al Paso 1
+  // Deduce el total de funciones hash de forma segura
+  const totalHashes = Math.max(
+    Number(resultado?.n_funciones) || 0,
+    peliculas[0]?.firma?.length || 0,
+    1
+  );
+  const maxHashIdx = totalHashes - 1;
+
+  // Al cambiar de búsqueda, reinicia al Paso 1
   useEffect(() => {
     setPaso(0);
-    setReproducirPaso(false);
+    setReproducirTour(false);
+    setHashIdx(0);
+    setAnimandoMinHash(false);
   }, [resultado]);
 
-  // Reproducción automática entre los 5 pasos si el usuario pulsa "▶ Recorrido automático"
+  // Al entrar al Paso 2, arranca la animación de MinHash automáticamente una vez
   useEffect(() => {
-    if (!reproducirPaso) return;
-    if (paso >= NOMBRES_PASOS.length - 1) {
-      setReproducirPaso(false);
+    if (paso === 1 && maxHashIdx > 0) {
+      setHashIdx(0);
+      setAnimandoMinHash(true);
+    } else {
+      setAnimandoMinHash(false);
+    }
+  }, [paso, maxHashIdx]);
+
+  // Motor de reproducción de la barra del Paso 2
+  useEffect(() => {
+    if (!animandoMinHash) return;
+    if (hashIdx >= maxHashIdx) {
+      setAnimandoMinHash(false);
       return;
     }
-    const id = setTimeout(() => setPaso((p) => p + 1), 6000);
+
+    const baseMs = totalHashes > 30 ? 55 : 300;
+    const timer = setTimeout(() => {
+      setHashIdx((prev) => {
+        const sig = prev + 1;
+        if (sig >= maxHashIdx) setAnimandoMinHash(false);
+        return Math.min(sig, maxHashIdx);
+      });
+    }, baseMs / velocidad);
+
+    return () => clearTimeout(timer);
+  }, [animandoMinHash, hashIdx, maxHashIdx, totalHashes, velocidad]);
+
+  // Tour automático entre los 5 pasos si el usuario pulsa "Tour guiado"
+  useEffect(() => {
+    if (!reproducirTour) return;
+    if (paso >= NOMBRES_PASOS.length - 1) {
+      setReproducirTour(false);
+      return;
+    }
+    const id = setTimeout(() => setPaso((p) => p + 1), 6500);
     return () => clearTimeout(id);
-  }, [reproducirPaso, paso]);
+  }, [reproducirTour, paso]);
 
   const esPersonalizado = peliculas.some((p) => p.id < 0);
-  const etiquetaElemento = esPersonalizado ? "Elemento" : "Película";
   const etiquetaConjunto = esPersonalizado ? "Shingles / Elementos" : "Usuarios que la valoraron bien";
 
-  // Película principal (buscada) y candidatas a comparar
   const peliculaBase =
     (peliculaObjetivo && !esPersonalizado
       ? peliculas.find((p) => p.id === peliculaObjetivo.id || p.titulo === peliculaObjetivo.titulo)
       : peliculas[0]) || peliculas[0];
 
   const peliculasComparadas = peliculas.filter((p) => p.id !== peliculaBase?.id);
-
-  // En el Paso 1 mostramos solo la película buscada (si viene de búsqueda) o todos en caso propio
   const peliculasPaso1 = peliculaObjetivo && !esPersonalizado && peliculaBase ? [peliculaBase] : peliculas;
-
-  // Línea de tiempo para animar las filas de MinHash en el Paso 2
-  const tlMinHash = useTimeline(Math.max(n_funciones, 1), n_funciones > 30 ? 140 : 350);
-
-  // Arranca automáticamente la animación de MinHash al entrar al Paso 2
-  useEffect(() => {
-    if (paso === 1 && n_funciones > 1) {
-      tlMinHash.resetAndPlay();
-    }
-  }, [paso, n_funciones]);
 
   const obtenerPar = (c) => ({
     tituloA: c.a ?? c.pelicula_a ?? c.titulo_a ?? "",
@@ -211,8 +125,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     : candidatasNormalizadas;
 
   const totalPasos = NOMBRES_PASOS.length;
-  const filaActualIdx = tlMinHash.t;
-  const filasReveladas = filaActualIdx + 1;
+  const idxActual = Math.min(hashIdx, maxHashIdx);
+  const filasReveladas = idxActual + 1;
+  const enElFinal = idxActual >= maxHashIdx;
 
   return (
     <div className="etapas" style={{ marginTop: "1.25rem" }}>
@@ -235,7 +150,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               type="button"
               onClick={() => {
                 setPaso(j);
-                setReproducirPaso(false);
+                setReproducirTour(false);
               }}
               style={{
                 display: "flex",
@@ -298,8 +213,8 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
           <button type="button" onClick={() => setPaso((p) => Math.max(0, p - 1))} disabled={paso === 0}>
             ◀ Anterior
           </button>
-          <button type="button" onClick={() => setReproducirPaso(!reproducirPaso)}>
-            {reproducirPaso ? "❚❚ Pausar tour" : "▶ Tour guiado"}
+          <button type="button" onClick={() => setReproducirTour(!reproducirTour)}>
+            {reproducirTour ? "❚❚ Pausar tour" : "▶ Tour guiado"}
           </button>
           <button type="button" onClick={() => setPaso((p) => Math.min(totalPasos - 1, p + 1))} disabled={paso === totalPasos - 1}>
             Siguiente ▶
@@ -364,19 +279,100 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 2: FIRMAS MINHASH (Columna izquierda con películas parecidas +
-          tiras animadas de colores y matriz paso a paso a la derecha)
+          PASO 2: FIRMAS MINHASH (Barra interactiva + 2 columnas)
          ===================================================================== */}
       {paso === 1 && (
         <section className="etapa">
           <p>
             Cada función hash <code>hᵢ</code> permuta los usuarios/shingles y extrae el <strong>mínimo</strong> para formar la firma MinHash de{" "}
-            <strong>n = {n_funciones}</strong> posiciones. Cuando dos películas tienen gustos parecidos, sus celdas coinciden en color y valor.
+            <strong>n = {totalHashes}</strong> posiciones. Cuando dos películas tienen gustos parecidos, sus celdas coinciden en color y valor.
           </p>
 
-          <ControlesAnimacion tl={tlMinHash} etiqueta="Hash" />
+          {/* Barra de control de animación totalmente conectada */}
+          <div
+            role="group"
+            aria-label="Control de la animación MinHash"
+            style={{
+              display: "flex",
+              gap: "8px",
+              flexWrap: "wrap",
+              alignItems: "center",
+              margin: "12px 0 16px",
+              padding: "10px 12px",
+              border: "1px solid rgba(128,128,128,0.28)",
+              borderRadius: "12px",
+              background: "rgba(128,128,128,0.06)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setAnimandoMinHash(false);
+                setHashIdx((v) => Math.max(0, v - 1));
+              }}
+              disabled={idxActual === 0}
+            >
+              ← Atrás
+            </button>
 
-          {/* Layout de 2 columnas: Izquierda = Película buscada + parecidas con tiras de firma; Derecha = Proceso de cálculo */}
+            <button
+              type="button"
+              className="principal"
+              onClick={() => {
+                if (animandoMinHash) {
+                  setAnimandoMinHash(false);
+                } else {
+                  if (enElFinal) setHashIdx(0);
+                  setAnimandoMinHash(true);
+                }
+              }}
+              disabled={maxHashIdx === 0}
+            >
+              {animandoMinHash ? "❚❚ Pausar" : enElFinal ? "↻ Repetir" : "▶ Reproducir"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAnimandoMinHash(false);
+                setHashIdx((v) => Math.min(maxHashIdx, v + 1));
+              }}
+              disabled={enElFinal}
+            >
+              Adelante →
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={maxHashIdx}
+              step={1}
+              value={idxActual}
+              onChange={(e) => {
+                setAnimandoMinHash(false);
+                setHashIdx(Number(e.target.value));
+              }}
+              style={{ flex: 1, minWidth: "140px", accentColor: "#4159d2", cursor: "pointer" }}
+              aria-label="Progreso de la animación MinHash"
+            />
+
+            <span style={{ fontFamily: "monospace", fontSize: "0.9rem", minWidth: "105px", textAlign: "right" }}>
+              Hash {filasReveladas} / {totalHashes}
+            </span>
+
+            <label style={{ display: "flex", gap: "6px", alignItems: "center", fontSize: "0.85rem" }}>
+              Velocidad
+              <select value={velocidad} onChange={(e) => setVelocidad(Number(e.target.value))}>
+                {VELOCIDADES.map((o) => (
+                  <option key={o.x} value={o.x}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Layout de 2 columnas */}
           <div
             style={{
               display: "grid",
@@ -398,12 +394,12 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 {esPersonalizado ? "Elementos y sus firmas MinHash" : "Película buscada y candidatas parecidas"}
               </h4>
               <p className="nota" style={{ fontSize: "0.82rem", marginBottom: "10px" }}>
-                Cada bloque es una posición <code>SIG[1..{filasReveladas}]</code>. El borde resaltado indica coincidencia exacta con{" "}
+                Cada bloque es <code>SIG[1..{filasReveladas}]</code>. El borde verde indica coincidencia exacta con{" "}
                 <strong>{peliculaBase?.titulo}</strong>.
               </p>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {peliculas.map((p, idxPel) => {
+                {peliculas.map((p) => {
                   const esBase = p.id === peliculaBase?.id;
                   const firmaParcial = (p.firma || []).slice(0, filasReveladas);
                   const firmaBaseParcial = (peliculaBase?.firma || []).slice(0, filasReveladas);
@@ -443,23 +439,23 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                       </div>
 
                       <div style={{ fontSize: "0.75rem", opacity: 0.72, marginBottom: "6px" }}>
-                        {esPersonalizado ? `${p.n_usuarios} shingles` : `${p.n_usuarios} usuarios en común/catálogo`}
+                        {esPersonalizado ? `${p.n_usuarios} shingles` : `${p.n_usuarios} usuarios`}
                       </div>
 
-                      {/* Tira visual de bloques de colores (estilo LSH-PlagioDocumentos) */}
+                      {/* Tira visual de bloques de colores */}
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "2px" }}>
-                        {Array.from({ length: n_funciones }, (_, i) => {
+                        {Array.from({ length: totalHashes }, (_, i) => {
                           const revelado = i < filasReveladas;
                           const val = p.firma?.[i];
                           const coincide = revelado && !esBase && val === peliculaBase?.firma?.[i];
-                          const esActual = i === filaActualIdx;
+                          const esActual = i === idxActual;
 
                           return (
                             <span
                               key={i}
                               title={revelado ? `h${i + 1}: ${val}${coincide ? " (¡Coincide!)" : ""}` : `h${i + 1}: pendiente`}
                               style={{
-                                width: n_funciones > 40 ? "9px" : "14px",
+                                width: totalHashes > 40 ? "9px" : "14px",
                                 height: "22px",
                                 borderRadius: "3px",
                                 background: revelado ? colorHash(val) : "rgba(128,128,128,0.18)",
@@ -469,7 +465,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                                   ? "2px solid #1a9e72"
                                   : "1px solid transparent",
                                 transform: esActual ? "scale(1.18)" : "scale(1)",
-                                transition: "all 0.15s ease",
+                                transition: "transform 0.12s ease, background-color 0.12s ease",
                                 display: "inline-block",
                               }}
                             />
@@ -482,7 +478,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               </div>
             </div>
 
-            {/* COLUMNA DERECHA: Cálculo en vivo de la función hash actual h_i y tabla de valores */}
+            {/* COLUMNA DERECHA: Cálculo en vivo de h_i y tabla de valores */}
             <div
               style={{
                 border: "1px solid rgba(128,128,128,0.28)",
@@ -490,7 +486,6 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 padding: "12px",
               }}
             >
-              {/* Tarjeta destacada de la función hash que se está evaluando en este cuadro */}
               <div
                 style={{
                   padding: "10px 12px",
@@ -501,17 +496,16 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 }}
               >
                 <div style={{ fontFamily: "monospace", fontWeight: "bold", fontSize: "0.95rem" }}>
-                  Evaluando función hash h<sub>{filaActualIdx + 1}</sub>(S) = min(hash<sub>{filaActualIdx + 1}</sub>(u))
+                  Evaluando función hash h<sub>{idxActual + 1}</sub>(S) = min(hash<sub>{idxActual + 1}</sub>(u))
                 </div>
                 <div style={{ fontSize: "0.84rem", marginTop: "4px", opacity: 0.85 }}>
-                  Para <strong>{peliculaBase?.titulo}</strong>, el valor mínimo obtenido en esta fila es{" "}
+                  Para <strong>{peliculaBase?.titulo}</strong>, el mínimo obtenido en esta fila es{" "}
                   <code style={{ fontWeight: "bold", padding: "1px 6px", borderRadius: "4px", background: "rgba(0,0,0,0.15)" }}>
-                    {peliculaBase?.firma?.[filaActualIdx] ?? "—"}
+                    {peliculaBase?.firma?.[idxActual] ?? "—"}
                   </code>
                 </div>
               </div>
 
-              {/* Tabla compacta con las filas calculadas hasta el momento */}
               <div className="tabla-scroll" style={{ maxHeight: "420px", overflowY: "auto" }}>
                 <table>
                   <thead>
@@ -519,7 +513,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                       <th>Hash</th>
                       {peliculas.map((p) => (
                         <th key={p.id} style={{ fontSize: "0.8rem" }}>
-                          {p.titulo.length > 22 ? `${p.titulo.slice(0, 22)}…` : p.titulo}
+                          {p.titulo.length > 20 ? `${p.titulo.slice(0, 20)}…` : p.titulo}
                         </th>
                       ))}
                     </tr>
@@ -527,7 +521,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                   <tbody>
                     {Array.from({ length: filasReveladas }, (_, i) => {
                       const valBase = peliculaBase?.firma?.[i];
-                      const esFilaReciente = i === filaActualIdx;
+                      const esFilaReciente = i === idxActual;
 
                       return (
                         <tr
@@ -567,12 +561,12 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 3: DIVISIÓN EN BANDAS (Con resaltado visual de bandas idénticas)
+          PASO 3: DIVISIÓN EN BANDAS
          ===================================================================== */}
       {paso === 2 && (
         <section className="etapa">
           <p>
-            Cada firma de <strong>{n_funciones}</strong> filas se corta en <strong>b = {b}</strong> bandas de <strong>r = {r}</strong> filas.
+            Cada firma de <strong>{totalHashes}</strong> filas se corta en <strong>b = {b}</strong> bandas de <strong>r = {r}</strong> filas.
             Dos películas solo coinciden en una banda si sus <strong>{r} valores son idénticos</strong> (regla <strong>AND</strong>).
           </p>
 
@@ -647,7 +641,6 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             <strong>al menos 1 banda</strong> (regla <strong>OR</strong>) para convertirse en pareja candidata.
           </p>
 
-          {/* Embudo visual de reducción de candidatas */}
           <div style={{ display: "flex", flexDirection: "column", gap: "8px", margin: "12px 0 16px" }}>
             <div
               style={{
@@ -704,7 +697,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 5: RECOMENDACIONES Y COMPARACIÓN VISUAL JACCARD REAL VS ESTIMADO
+          PASO 5: RECOMENDACIONES Y COMPARACIÓN JACCARD REAL VS ESTIMADO
          ===================================================================== */}
       {paso === 4 && (
         <section className="etapa">
