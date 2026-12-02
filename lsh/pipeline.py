@@ -2,7 +2,7 @@
 Pipeline: junta las piezas de core.py en las tres cosas que muestra la aplicación.
 
     1. BuscadorPeliculas ... dada una película, devuelve las parecidas usando LSH.
-    2. paso_a_paso() ....... explica con 5 a 8 películas cómo se llega a las candidatas.
+    2. paso_a_paso() ....... explica con 2 a 25 películas cómo se llega a las candidatas.
     3. comparar() .......... LSH contra revisar todas las parejas (candidatas, aciertos, tiempo).
 
 Todas las funciones devuelven diccionarios y listas simples (JSON), para que la API los envíe tal cual
@@ -66,28 +66,34 @@ def buscar_ids_por_titulo(peliculas: dict[int, Pelicula], fragmentos: list[str])
 # 2. MODO PASO A PASO
 # ======================================================================
 def paso_a_paso(peliculas: dict[int, Pelicula], ids: list[int], b: int = 4, r: int = 3, semilla: int = 7) -> dict:
-    """Explica todo el proceso con un ejemplo pequeño (5 a 8 películas) y una firma corta (b*r valores).
-
-    Cada clave del resultado es una etapa del algoritmo, en orden:
-        peliculas -> jaccard_real -> ejemplo_hash -> firmas -> estimaciones -> bandas -> candidatas
-    """
-    if not 2 <= len(ids) <= 8:
-        raise ValueError("El paso a paso está pensado para 2 a 8 películas")
+    """Explica todo el proceso con un grupo de películas (2 a 25) y una firma de b*r valores."""
+    if not 2 <= len(ids) <= 25:
+        raise ValueError("El paso a paso admite entre 2 y 25 películas o elementos")
     n = b * r
     conjuntos = {i: peliculas[i].usuarios for i in ids}
     a, b_hash = core.crear_funciones_hash(n, semilla)
 
-    # ETAPA 1: cada película es un conjunto de usuarios
+    # Firmas completas (n valores por película)
+    firmas = {i: core.firma_minhash(conjuntos[i], a, b_hash) for i in ids}
+    etapa_firmas = {i: [int(v) for v in firmas[i]] for i in ids}
+
+    # ETAPA 1: cada película es un conjunto de usuarios e incluye su firma completa
     etapa_peliculas = [
-        {"id": i, "titulo": peliculas[i].titulo, "n_usuarios": len(conjuntos[i]), "muestra_usuarios": sorted(conjuntos[i])[:10]}
+        {
+            "id": i,
+            "titulo": peliculas[i].titulo,
+            "n_usuarios": len(conjuntos[i]),
+            "muestra_usuarios": sorted(conjuntos[i])[:12],
+            "firma": etapa_firmas[i],
+        }
         for i in ids
     ]
 
-    # ETAPA 2: Jaccard REAL entre todas las parejas (es la respuesta correcta que LSH intentará aproximar)
+    # ETAPA 2: Jaccard REAL entre todas las parejas
     jaccard_real = {(x, y): core.jaccard(conjuntos[x], conjuntos[y]) for x in ids for y in ids if x < y}
     etapa_jaccard = {"ids": ids, "matriz": [[round(1.0 if x == y else jaccard_real[tuple(sorted((x, y)))], 4) for y in ids] for x in ids]}
 
-    # ETAPA 3: de dónde sale UN valor de la firma, calculado a mano (función hash 0 sobre la primera película)
+    # ETAPA 3: ejemplo detallado de cómo se calculan las primeras funciones hash sobre la primera película
     primera = ids[0]
     usuarios = sorted(conjuntos[primera])
     valores = [(u, int((int(a[0]) * core.huella(u) + int(b_hash[0])) % core.PRIMO)) for u in usuarios]
@@ -99,56 +105,94 @@ def paso_a_paso(peliculas: dict[int, Pelicula], ids: list[int], b: int = 4, r: i
         "b": int(b_hash[0]),
         "primeros_valores": [{"usuario": u, "h": v} for u, v in valores[:8]],
         "usuario_del_minimo": usuario_min,
-        "valor_minimo": valor_min,  # este número es la posición 0 de la firma de la película
+        "valor_minimo": valor_min,
     }
 
-    # ETAPA 4: firmas completas (n valores por película)
-    firmas = {i: core.firma_minhash(conjuntos[i], a, b_hash) for i in ids}
-    etapa_firmas = {i: [int(v) for v in firmas[i]] for i in ids}
+    # Fórmulas de todas las funciones hash para mostrar en la animación del Paso 2
+    formulas_hash = [{"fila": k + 1, "a": int(a[k]), "b": int(b_hash[k])} for k in range(n)]
 
     # ETAPA 5: Jaccard estimado con las firmas, comparado con el real
     etapa_estimaciones = []
+    estimado_por_par: dict[tuple[int, int], float] = {}
     for (x, y), real in jaccard_real.items():
         iguales = [int(k) for k in range(n) if firmas[x][k] == firmas[y][k]]
+        est = round(len(iguales) / n, 4)
+        estimado_por_par[(x, y)] = est
         etapa_estimaciones.append(
-            {"par": [x, y], "jaccard_real": round(real, 4), "jaccard_estimado": round(len(iguales) / n, 4), "posiciones_iguales": iguales}
+            {"par": [x, y], "jaccard_real": round(real, 4), "jaccard_estimado": est, "posiciones_iguales": iguales}
         )
 
     # ETAPA 6: bandas y cubos
     etapa_bandas = []
+    cubos_con_colision = []
     claves_por_pelicula = {i: core.claves_de_banda(firmas[i], b, r) for i in ids}
     for banda in range(b):
         cubos: dict[tuple, list] = {}
         for i in ids:
             _num_banda, valores_banda = claves_por_pelicula[i][banda]
             cubos.setdefault(valores_banda, []).append(i)
+
+        trozos = [
+            {
+                "pelicula_id": i,
+                "titulo": peliculas[i].titulo,
+                "valores": [int(v) for v in claves_por_pelicula[i][banda][1]],
+            }
+            for i in ids
+        ]
+
         etapa_bandas.append(
             {
-                "banda": banda,
-                "filas": [banda * r, (banda + 1) * r - 1],
+                "banda": banda + 1,
+                "filas": [banda * r + 1, (banda + 1) * r],
+                "trozos": trozos,
                 "valores_por_pelicula": {i: list(claves_por_pelicula[i][banda][1]) for i in ids},
-                # un cubo con 2 o más películas es una colisión
                 "cubos": [{"valores": list(v), "peliculas": p} for v, p in cubos.items()],
                 "colisiones": [p for p in cubos.values() if len(p) > 1],
             }
         )
 
-    # ETAPA 7: parejas candidatas, con la razón (en qué bandas coinciden) y su Jaccard real
+        for clave_cubo, lista_ids in cubos.items():
+            if len(lista_ids) > 1:
+                cubos_con_colision.append(
+                    {
+                        "banda": banda + 1,
+                        "clave": [int(v) for v in clave_cubo],
+                        "peliculas": [peliculas[pid].titulo for pid in lista_ids],
+                    }
+                )
+
+    # ETAPA 7: parejas candidatas, con la razón (en qué bandas coinciden) y su Jaccard real y estimado
     indice = core.construir_indice(firmas, b, r)
     candidatas = indice.parejas_candidatas()
     etapa_candidatas = []
     for x, y in sorted(candidatas):
-        bandas_comunes = [k for k in range(b) if claves_por_pelicula[x][k] == claves_por_pelicula[y][k]]
-        etapa_candidatas.append({"par": [x, y], "bandas_en_comun": bandas_comunes, "jaccard_real": round(jaccard_real[(x, y)], 4)})
+        bandas_comunes = [k + 1 for k in range(b) if claves_por_pelicula[x][k] == claves_por_pelicula[y][k]]
+        par_ordenado = tuple(sorted((x, y)))
+        etapa_candidatas.append(
+            {
+                "par": [x, y],
+                "a": peliculas[x].titulo,
+                "b": peliculas[y].titulo,
+                "bandas_en_comun": bandas_comunes,
+                "jaccard_real": round(jaccard_real[par_ordenado], 4),
+                "jaccard_estimado": estimado_por_par[par_ordenado],
+            }
+        )
 
     return {
+        "b": b,
+        "r": r,
+        "n_funciones": n,
         "parametros": {"b": b, "r": r, "n_hashes": n, "umbral_aprox": round(core.umbral_aprox(b, r), 4), "semilla": semilla},
         "peliculas": etapa_peliculas,
         "jaccard_real": etapa_jaccard,
         "ejemplo_hash": etapa_hash,
+        "formulas_hash": formulas_hash,
         "firmas": etapa_firmas,
         "estimaciones": etapa_estimaciones,
         "bandas": etapa_bandas,
+        "cubos_con_colision": cubos_con_colision,
         "candidatas": etapa_candidatas,
         "parejas_totales": len(jaccard_real),
     }
@@ -164,24 +208,17 @@ def comparar(
     tamanos: list[int] | None = None,
     semilla: int = 7,
 ) -> dict:
-    """Compara LSH con fuerza bruta para varios tamaños de banco y varias configuraciones (b, r).
-
-    "Pareja parecida" = pareja con Jaccard real >= umbral_objetivo (la saca la fuerza bruta).
-    LSH propone candidatas y luego las verifica con Jaccard real, así que no inventa parejas:
-    solo puede perder (falsos negativos). Lo que mide `recall` es cuántas parecidas encontró.
-    """
+    """Compara LSH con fuerza bruta para varios tamaños de banco y varias configuraciones (b, r)."""
     ids_todos = sorted(peliculas)
     tamanos = tamanos or [len(ids_todos)]
     azar = random.Random(semilla)
     resultados = []
 
     for tamano in tamanos:
-        # Subconjunto al azar (siempre el mismo por la semilla) del tamaño pedido
         ids = sorted(azar.sample(ids_todos, min(tamano, len(ids_todos))))
         conjuntos = {i: peliculas[i].usuarios for i in ids}
         total_parejas = len(ids) * (len(ids) - 1) // 2
 
-        # --- Fuerza bruta: revisa todas las parejas ---
         t0 = time.perf_counter()
         reales, comparaciones = core.parejas_fuerza_bruta(conjuntos, umbral_objetivo)
         seg_bruta = time.perf_counter() - t0
@@ -189,7 +226,6 @@ def comparar(
 
         filas = []
         for b, r in configuraciones:
-            # --- LSH: firmas, cubos y verificación de candidatas ---
             t0 = time.perf_counter()
             a, b_hash = core.crear_funciones_hash(b * r, semilla)
             firmas = {i: core.firma_minhash(conjuntos[i], a, b_hash) for i in ids}
@@ -216,8 +252,8 @@ def comparar(
                     "parecidas_encontradas": len(encontradas),
                     "parecidas_reales": len(reales_set),
                     "recall": round(metricas["recall"], 4),
-                    "falsos_positivos": metricas["fp"],  # candidatas que NO eran parecidas (se descartan al verificar)
-                    "falsos_negativos": metricas["fn"],  # parecidas que LSH no propuso
+                    "falsos_positivos": metricas["fp"],
+                    "falsos_negativos": metricas["fn"],
                     "seg_firmas": round(seg_firmas, 4),
                     "seg_indice": round(seg_indice, 4),
                     "seg_verificacion": round(seg_verif, 4),
