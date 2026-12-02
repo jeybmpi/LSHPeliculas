@@ -1,18 +1,36 @@
 import { fmt } from "../logica.js";
 
 export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 0.3 }) {
-  const { peliculas, bandas, cubos_con_colision, candidatas, b, r, n_funciones } = resultado;
+  const {
+    peliculas = [],
+    bandas = [],
+    cubos_con_colision = [],
+    candidatas = [],
+    b,
+    r,
+    n_funciones,
+  } = resultado || {};
+
   const esPersonalizado = peliculas.some((p) => p.id < 0);
   const etiquetaElemento = esPersonalizado ? "Elemento" : "Película";
   const etiquetaConjunto = esPersonalizado ? "Elementos del conjunto" : "Usuarios que la valoraron bien";
 
-  // Si hay una película buscada desde "Buscar parecidas", filtramos el Paso 5 para centrarnos
-  // en las recomendaciones para esa película específica (y ordenamos por Jaccard real descendente).
+  // Extrae los nombres de la pareja sin importar si el backend los llama (a, b) o (pelicula_a, pelicula_b)
+  const obtenerPar = (c) => ({
+    tituloA: c.a ?? c.pelicula_a ?? c.titulo_a ?? "",
+    tituloB: c.b ?? c.pelicula_b ?? c.titulo_b ?? "",
+    bandasComun: c.bandas_en_comun ?? c.bandas ?? [],
+    jaccardEst: c.jaccard_estimado ?? c.estimado ?? null,
+    jaccardReal: c.jaccard_real ?? c.jaccard ?? 0,
+  });
+
+  const candidatasNormalizadas = candidatas.map(obtenerPar);
+
   const candidatasFiltradas = peliculaObjetivo
-    ? candidatas
-        .filter((c) => c.a === peliculaObjetivo.titulo || c.b === peliculaObjetivo.titulo)
-        .sort((x, y) => y.jaccard_real - x.jaccard_real)
-    : candidatas;
+    ? candidatasNormalizadas
+        .filter((c) => c.tituloA === peliculaObjetivo.titulo || c.tituloB === peliculaObjetivo.titulo)
+        .sort((x, y) => y.jaccardReal - x.jaccardReal)
+    : candidatasNormalizadas;
 
   return (
     <div className="etapas">
@@ -40,8 +58,8 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                   </td>
                   <td>{p.n_usuarios}</td>
                   <td className="muestra">
-                    {p.muestra_usuarios.join(", ")}
-                    {p.n_usuarios > p.muestra_usuarios.length ? ", …" : ""}
+                    {(p.muestra_usuarios || []).join(", ")}
+                    {p.n_usuarios > (p.muestra_usuarios || []).length ? ", …" : ""}
                   </td>
                 </tr>
               ))}
@@ -67,11 +85,11 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               </tr>
             </thead>
             <tbody>
-              {Array.from({ length: n_funciones }, (_, i) => (
+              {Array.from({ length: n_funciones || 0 }, (_, i) => (
                 <tr key={i}>
                   <td>h{i + 1}</td>
                   {peliculas.map((p) => (
-                    <td key={p.id}>{p.firma[i]}</td>
+                    <td key={p.id}>{p.firma?.[i] ?? "—"}</td>
                   ))}
                 </tr>
               ))}
@@ -92,12 +110,12 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
           {bandas.map((banda) => (
             <div key={banda.banda} className="banda">
               <h4>
-                Banda {banda.banda} (filas {banda.filas[0]} a {banda.filas[banda.filas.length - 1]})
+                Banda {banda.banda} (filas {banda.filas?.[0]} a {banda.filas?.[banda.filas.length - 1]})
               </h4>
               <ul>
-                {banda.trozos.map((t) => (
+                {(banda.trozos || []).map((t) => (
                   <li key={t.pelicula_id}>
-                    <strong>{t.titulo}:</strong> <code>({t.valores.join(", ")})</code>
+                    <strong>{t.titulo}:</strong> <code>({(t.valores || []).join(", ")})</code>
                   </li>
                 ))}
               </ul>
@@ -118,7 +136,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
           <ul className="cubos">
             {cubos_con_colision.map((c, i) => (
               <li key={i}>
-                <strong>Banda {c.banda}</strong>, cubo <code>({c.clave.join(", ")})</code>: {c.peliculas.join(" · ")}
+                <strong>Banda {c.banda}</strong>, cubo <code>({(c.clave || []).join(", ")})</code>: {(c.peliculas || []).join(" · ")}
               </li>
             ))}
           </ul>
@@ -155,25 +173,25 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               <tbody>
                 {candidatasFiltradas.map((c, i) => {
                   const recomendada =
-                    c.a === peliculaObjetivo?.titulo ? c.b : c.b === peliculaObjetivo?.titulo ? c.a : `${c.a} y ${c.b}`;
-                  const pasaUmbral = c.jaccard_real >= umbral;
+                    c.tituloA === peliculaObjetivo?.titulo
+                      ? c.tituloB
+                      : c.tituloB === peliculaObjetivo?.titulo
+                      ? c.tituloA
+                      : `${c.tituloA} y ${c.tituloB}`;
+                  const pasaUmbral = c.jaccardReal >= umbral;
 
                   return (
                     <tr key={i}>
                       <td>
                         <strong>{recomendada}</strong>
                       </td>
-                      <td>{c.bandas_en_comun.join(", ")}</td>
-                      <td>{fmt(c.jaccard_estimado, 3)}</td>
+                      <td>{Array.isArray(c.bandasComun) ? c.bandasComun.join(", ") : c.bandasComun}</td>
+                      <td>{c.jaccardEst !== null ? fmt(c.jaccardEst, 3) : "—"}</td>
                       <td>
-                        <strong>{fmt(c.jaccard_real, 3)}</strong>
+                        <strong>{fmt(c.jaccardReal, 3)}</strong>
                       </td>
                       {peliculaObjetivo && (
-                        <td>
-                          {pasaUmbral
-                            ? `Sí (≥ ${fmt(umbral, 2)})`
-                            : `No (< ${fmt(umbral, 2)})`}
-                        </td>
+                        <td>{pasaUmbral ? `Sí (≥ ${fmt(umbral, 2)})` : `No (< ${fmt(umbral, 2)})`}</td>
                       )}
                     </tr>
                   );
