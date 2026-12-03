@@ -14,26 +14,18 @@ export default function Comparacion() {
     { b: 25, r: 4 },
     { b: 40, r: 3 },
   ]);
-  const [tamanosTexto, setTamanosTexto] = useState(""); // vacío = la API elige (un cuarto, la mitad y todo)
   const [forzar, setForzar] = useState(false);
-  const [errorLocal, setErrorLocal] = useState("");
   const { datos, error, cargando, ejecutar } = useAccion(api.comparar);
 
   const cambiarConfig = (indice, campo, valor) =>
     setConfigs(configs.map((c, i) => (i === indice ? { ...c, [campo]: Number(valor) } : c)));
 
   function comparar() {
-    // "100, 200 400" -> [100, 200, 400]
-    const tamanos = tamanosTexto.split(/[,\s]+/).filter(Boolean).map(Number);
-    if (tamanos.some((t) => !Number.isInteger(t))) {
-      setErrorLocal("Los tamaños deben ser números enteros separados por comas, por ejemplo: 200, 400, 800.");
-      return;
-    }
-    setErrorLocal("");
+    // tamanos: null -> la API ejecuta las etapas por defecto (un cuarto, la mitad y todo)
     ejecutar({
       configuraciones: configs.map((c) => [c.b, c.r]),
       umbral,
-      tamanos: tamanos.length > 0 ? tamanos : null,
+      tamanos: null,
       forzar,
     });
   }
@@ -43,7 +35,8 @@ export default function Comparacion() {
       <h2 id="titulo-comparar">Comparación con revisar todas las parejas</h2>
       <p className="intro">
         Revisar todas las parejas es exacto pero lento. LSH revisa solo las candidatas y verifica esas con el Jaccard real. Aquí se mide cuántas
-        candidatas salen, cuántas parejas parecidas encuentra y cuánto tarda, con distintas configuraciones (b, r) y distintos tamaños.
+        candidatas salen, cuántas parejas parecidas encuentra y cuánto tarda, con distintas configuraciones (b, r) en tres etapas progresivas del
+        banco (un cuarto, la mitad y todo).
       </p>
 
       <fieldset className="parametros">
@@ -51,10 +44,6 @@ export default function Comparacion() {
         <label>
           Jaccard mínimo para ser «parecida»
           <input type="number" min="0.05" max="1" step="0.05" value={umbral} onChange={(e) => setUmbral(Number(e.target.value))} />
-        </label>
-        <label>
-          Tamaños del banco (opcional)
-          <input type="text" value={tamanosTexto} placeholder="Por defecto: un cuarto, la mitad y todo" onChange={(e) => setTamanosTexto(e.target.value)} />
         </label>
         <label className="casilla">
           <input type="checkbox" checked={forzar} onChange={(e) => setForzar(e.target.checked)} />
@@ -93,7 +82,7 @@ export default function Comparacion() {
       </p>
 
       {cargando && <Cargando texto="Comparando… esto puede tardar unos segundos." />}
-      <ErrorCaja mensaje={errorLocal || error} />
+      <ErrorCaja mensaje={error} />
       {datos && !cargando && <Resultado datos={datos} />}
     </section>
   );
