@@ -41,6 +41,10 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const [animandoMinHash, setAnimandoMinHash] = useState(false);
   const [velocidad, setVelocidad] = useState(1);
 
+  // Estados de la animación de cubos y puerta OR (Paso 4)
+  const [bandaOrIdx, setBandaOrIdx] = useState(0);
+  const [animandoOr, setAnimandoOr] = useState(false);
+
   // Estados de la animación de la Curva en S (Paso 5)
   const [sBarrido, setSBarrido] = useState(1);
   const [animandoCurvaS, setAnimandoCurvaS] = useState(false);
@@ -81,17 +85,22 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   );
   const maxHashIdx = totalHashes - 1;
 
+  const totalBandasPaso4 = Math.max(b, bandas.length, 1);
+  const maxBandaOrIdx = totalBandasPaso4 - 1;
+
   // Reinicia al cambiar de búsqueda
   useEffect(() => {
     setPaso(0);
     setReproducirTour(false);
     setHashIdx(0);
     setAnimandoMinHash(false);
+    setBandaOrIdx(0);
+    setAnimandoOr(false);
     setSBarrido(0);
     setAnimandoCurvaS(false);
   }, [resultado]);
 
-  // Arranca animaciones automáticamente al entrar al Paso 2 o al Paso 5
+  // Arranca animaciones automáticamente al entrar al Paso 2, Paso 4 o Paso 5
   useEffect(() => {
     if (paso === 1 && maxHashIdx > 0) {
       setHashIdx(0);
@@ -100,13 +109,20 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       setAnimandoMinHash(false);
     }
 
+    if (paso === 3 && maxBandaOrIdx > 0) {
+      setBandaOrIdx(0);
+      setAnimandoOr(true);
+    } else {
+      setAnimandoOr(false);
+    }
+
     if (paso === 4) {
       setSBarrido(0);
       setAnimandoCurvaS(true);
     } else {
       setAnimandoCurvaS(false);
     }
-  }, [paso, maxHashIdx]);
+  }, [paso, maxHashIdx, maxBandaOrIdx]);
 
   // Temporizador de avance de la barra MinHash (Paso 2)
   useEffect(() => {
@@ -127,6 +143,26 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
     return () => clearTimeout(timer);
   }, [animandoMinHash, hashIdx, maxHashIdx, totalHashes, velocidad]);
+
+  // Temporizador de avance de la puerta OR por banda (Paso 4)
+  useEffect(() => {
+    if (!animandoOr) return;
+    if (bandaOrIdx >= maxBandaOrIdx) {
+      setAnimandoOr(false);
+      return;
+    }
+
+    const baseMs = totalBandasPaso4 > 25 ? 110 : 420;
+    const timer = setTimeout(() => {
+      setBandaOrIdx((prev) => {
+        const sig = prev + 1;
+        if (sig >= maxBandaOrIdx) setAnimandoOr(false);
+        return Math.min(sig, maxBandaOrIdx);
+      });
+    }, baseMs / velocidad);
+
+    return () => clearTimeout(timer);
+  }, [animandoOr, bandaOrIdx, maxBandaOrIdx, totalBandasPaso4, velocidad]);
 
   // Temporizador de barrido de la Curva en S (Paso 5)
   useEffect(() => {
@@ -184,6 +220,50 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         .filter((c) => c.tituloA === peliculaBase.titulo || c.tituloB === peliculaBase.titulo)
         .sort((x, y) => y.jaccardReal - x.jaccardReal)
     : candidatasNormalizadas;
+
+  // Datos estructurados por banda para la animación OR del Paso 4
+  const datosBandasPaso4 = useMemo(() => {
+    return Array.from({ length: totalBandasPaso4 }, (_, idx) => {
+      const numBanda = idx + 1;
+      const bandaObj = bandas.find((item) => Number(item.banda) === numBanda) || bandas[idx];
+      const cubos = cubos_con_colision.filter((c) => Number(c.banda) === numBanda);
+
+      // Trozo de la película base en esta banda
+      const trozoBase = (bandaObj?.trozos || []).find((t) => t.pelicula_id === peliculaBase?.id);
+      const claveBase = trozoBase?.valores ? trozoBase.valores.join(", ") : null;
+
+      // Películas comparadas que cayeron en el mismo cubo que la película base en esta banda
+      const coincidenciasConBase = new Set();
+
+      if (trozoBase && Array.isArray(bandaObj?.trozos)) {
+        const claveStr = trozoBase.valores.join(",");
+        for (const t of bandaObj.trozos) {
+          if (t.pelicula_id !== peliculaBase?.id && t.valores.join(",") === claveStr) {
+            coincidenciasConBase.add(t.titulo);
+          }
+        }
+      }
+
+      for (const c of cubos) {
+        const lista = c.peliculas || [];
+        if (peliculaBase && lista.includes(peliculaBase.titulo)) {
+          for (const tit of lista) {
+            if (tit !== peliculaBase.titulo) {
+              coincidenciasConBase.add(tit);
+            }
+          }
+        }
+      }
+
+      return {
+        numBanda,
+        claveBase,
+        cubos,
+        coincidenciasConBase: Array.from(coincidenciasConBase),
+        hayColisionConBase: coincidenciasConBase.size > 0,
+      };
+    });
+  }, [totalBandasPaso4, bandas, cubos_con_colision, peliculaBase]);
 
   // Evaluación completa de TODAS las películas comparadas frente a peliculaBase para el Paso 5
   const evaluacionesPaso5 = useMemo(() => {
@@ -269,6 +349,25 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const filasReveladas = idxActual + 1;
   const enElFinal = idxActual >= maxHashIdx;
   const formulaActual = formulas_hash[idxActual];
+
+  // Variables de progreso para Paso 4 (OR)
+  const bandaActualIdx = Math.min(bandaOrIdx, maxBandaOrIdx);
+  const bandasEvaluadasCount = bandaActualIdx + 1;
+  const enElFinalOr = bandaActualIdx >= maxBandaOrIdx;
+  const bandaActivaInfo = datosBandasPaso4[bandaActualIdx];
+
+  const bandasEvaluadasSlice = datosBandasPaso4.slice(0, bandasEvaluadasCount);
+  const bandasConAciertoAcumuladas = bandasEvaluadasSlice.filter((item) => item.hayColisionConBase);
+  const candidatasAcumuladasPaso4 = useMemo(() => {
+    const mapa = new Map();
+    for (const bItem of bandasEvaluadasSlice) {
+      for (const titulo of bItem.coincidenciasConBase) {
+        if (!mapa.has(titulo)) mapa.set(titulo, []);
+        mapa.get(titulo).push(bItem.numBanda);
+      }
+    }
+    return mapa;
+  }, [bandasEvaluadasSlice]);
 
   // Coordenadas SVG para la Curva en S (Paso 5)
   const svgW = 680;
@@ -895,67 +994,369 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 4: CUBOS Y EMBUDO
+          PASO 4: CUBOS Y PUERTA LÓGICA OR (ANIMACIÓN INTERACTIVA)
          ===================================================================== */}
       {paso === 3 && (
         <section className="etapa">
           <p>
-            Cada tupla de {r} valores cae en un cubo (<em>bucket</em>). Basta con que dos películas caigan en el mismo cubo en{" "}
-            <strong>al menos 1 banda</strong> (regla <strong>OR</strong>) para convertirse en pareja candidata.
+            Cada tupla de <strong>{r}</strong> valores cae en un cubo (<em>bucket</em>). Aquí aplicamos la{" "}
+            <strong>función lógica OR</strong> entre las <strong>{totalBandasPaso4}</strong> bandas: basta con que{" "}
+            <strong>al menos una banda sea verdadera (TRUE)</strong> —es decir, que comparta cubo con{" "}
+            <strong>«{peliculaBase?.titulo}»</strong> en esa banda— para que el par pase como <strong>candidato</strong>.
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px", margin: "12px 0 16px" }}>
-            <div
-              style={{
-                width: "100%",
-                padding: "8px 14px",
-                borderRadius: "10px",
-                background: "rgba(128,128,128,0.35)",
-                fontWeight: "bold",
-                fontSize: "0.9rem",
+          {/* Barra de control interactiva de la animación OR */}
+          <div
+            role="group"
+            aria-label="Control de la animación de cubos y puerta OR"
+            style={{
+              display: "flex",
+              gap: "8px",
+              flexWrap: "wrap",
+              alignItems: "center",
+              margin: "12px 0 16px",
+              padding: "10px 12px",
+              border: "1px solid rgba(128,128,128,0.28)",
+              borderRadius: "12px",
+              background: "rgba(128,128,128,0.06)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setAnimandoOr(false);
+                setBandaOrIdx((v) => Math.max(0, v - 1));
               }}
+              disabled={bandaActualIdx <= 0}
             >
-              {peliculas.length} {esPersonalizado ? "elementos analizados" : "películas en esta muestra"}
-            </div>
-            <div
-              style={{
-                width: `${Math.max((candidatasFiltradas.length / Math.max(peliculasComparadas.length, 1)) * 100, 28)}%`,
-                padding: "8px 14px",
-                borderRadius: "10px",
-                background: "#1a9e72",
-                color: "#fff",
-                fontWeight: "bold",
-                fontSize: "0.9rem",
-                transition: "width 0.6s ease",
+              ← Atrás
+            </button>
+
+            <button
+              type="button"
+              className="principal"
+              onClick={() => {
+                if (animandoOr) {
+                  setAnimandoOr(false);
+                } else {
+                  if (enElFinalOr) setBandaOrIdx(0);
+                  setAnimandoOr(true);
+                }
               }}
+              disabled={maxBandaOrIdx <= 0}
             >
-              {candidatasFiltradas.length} candidata(s) colisionaron con «{peliculaBase?.titulo}»
-            </div>
+              {animandoOr ? "❚❚ Pausar" : enElFinalOr ? "↻ Repetir OR" : "▶ Animar OR"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAnimandoOr(false);
+                setBandaOrIdx((v) => Math.min(maxBandaOrIdx, v + 1));
+              }}
+              disabled={enElFinalOr}
+            >
+              Adelante →
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={maxBandaOrIdx}
+              step={1}
+              value={bandaActualIdx}
+              onChange={(e) => {
+                setAnimandoOr(false);
+                setBandaOrIdx(Number(e.target.value));
+              }}
+              style={{ flex: 1, minWidth: "140px", accentColor: "#1a9e72", cursor: "pointer" }}
+              aria-label="Progreso de evaluación de bandas OR"
+            />
+
+            <span style={{ fontFamily: "monospace", fontSize: "0.9rem", minWidth: "115px", textAlign: "right" }}>
+              Banda {bandasEvaluadasCount} / {totalBandasPaso4}
+            </span>
+
+            <label style={{ display: "flex", gap: "6px", alignItems: "center", fontSize: "0.85rem" }}>
+              Velocidad
+              <select value={velocidad} onChange={(e) => setVelocidad(Number(e.target.value))}>
+                {VELOCIDADES.map((o) => (
+                  <option key={o.x} value={o.x}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          {cubos_con_colision.length === 0 ? (
-            <p className="vacio">Ningún par coincidió en ninguna banda. Prueba con más bandas (b) o menos filas por banda (r).</p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              {cubos_con_colision.map((c, i) => {
-                const incluyeBase = peliculaBase && (c.peliculas || []).includes(peliculaBase.titulo);
+          {/* Esquema visual de la compuerta lógica OR: (B1 OR B2 OR ... OR Bb) => CANDIDATO */}
+          <div
+            style={{
+              border: "1px solid rgba(128,128,128,0.28)",
+              borderRadius: "14px",
+              padding: "14px",
+              marginBottom: "16px",
+              background: "rgba(128,128,128,0.03)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              <strong style={{ fontSize: "0.95rem" }}>
+                Compuerta lógica OR entre bandas: <code>B₁ ∨ B₂ ∨ … ∨ B{totalBandasPaso4}</code>
+              </strong>
+              <span
+                style={{
+                  fontFamily: "monospace",
+                  fontSize: "0.82rem",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background:
+                    candidatasAcumuladasPaso4.size > 0
+                      ? "rgba(26, 158, 114, 0.2)"
+                      : "rgba(128, 128, 128, 0.18)",
+                  color: candidatasAcumuladasPaso4.size > 0 ? "#1a9e72" : "inherit",
+                  fontWeight: "bold",
+                }}
+              >
+                Resultado OR acumulado:{" "}
+                {candidatasAcumuladasPaso4.size > 0
+                  ? `TRUE (${candidatasAcumuladasPaso4.size} candidata/s)`
+                  : "FALSE (0 candidatas aún)"}
+              </span>
+            </div>
+
+            {/* Píldoras interactivas de cada banda */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+              {datosBandasPaso4.map((item, idx) => {
+                const evaluada = idx <= bandaActualIdx;
+                const esActiva = idx === bandaActualIdx;
+                const acierto = evaluada && item.hayColisionConBase;
+
                 return (
-                  <div
-                    key={i}
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "10px",
-                      border: incluyeBase ? "1px solid #1a9e72" : "1px solid rgba(128,128,128,0.25)",
-                      background: incluyeBase ? "rgba(26, 158, 114, 0.08)" : "transparent",
-                    }}
-                  >
-                    <strong>Banda {c.banda}</strong> · Cubo <code>({(c.clave || []).join(", ")})</code>:{" "}
-                    <span>{(c.peliculas || []).join(" · ")}</span>
+                  <div key={item.numBanda} style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnimandoOr(false);
+                        setBandaOrIdx(idx);
+                      }}
+                      title={
+                        acierto
+                          ? `Banda ${item.numBanda}: TRUE — colisionó con ${item.coincidenciasConBase.join(", ")}`
+                          : evaluada
+                          ? `Banda ${item.numBanda}: FALSE — sin colisión con la base`
+                          : `Banda ${item.numBanda}: pendiente`
+                      }
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "8px",
+                        fontFamily: "monospace",
+                        fontSize: "0.82rem",
+                        fontWeight: acierto || esActiva ? "bold" : "normal",
+                        border: esActiva
+                          ? "2px solid #4159d2"
+                          : acierto
+                          ? "1.5px solid #1a9e72"
+                          : "1px solid rgba(128,128,128,0.3)",
+                        background: acierto
+                          ? "rgba(26, 158, 114, 0.24)"
+                          : evaluada
+                          ? "rgba(128, 128, 128, 0.10)"
+                          : "transparent",
+                        color: acierto ? "#1a9e72" : "inherit",
+                        opacity: evaluada ? 1 : 0.45,
+                        transform: esActiva ? "scale(1.08)" : "scale(1)",
+                        transition: "all 0.18s ease",
+                      }}
+                    >
+                      B{item.numBanda}: {acierto ? "TRUE ✓" : evaluada ? "FALSE" : "?"}
+                    </button>
+                    {idx < datosBandasPaso4.length - 1 && (
+                      <span style={{ fontSize: "0.75rem", fontWeight: "bold", opacity: 0.55 }}>OR</span>
+                    )}
                   </div>
                 );
               })}
             </div>
-          )}
+
+            {/* Banner explicativo de la banda que se está inspeccionando */}
+            {bandaActivaInfo && (
+              <div
+                style={{
+                  marginTop: "12px",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: bandaActivaInfo.hayColisionConBase
+                    ? "1px solid rgba(26, 158, 114, 0.55)"
+                    : "1px solid rgba(65, 89, 210, 0.35)",
+                  background: bandaActivaInfo.hayColisionConBase
+                    ? "rgba(26, 158, 114, 0.12)"
+                    : "rgba(65, 89, 210, 0.08)",
+                  fontSize: "0.88rem",
+                }}
+              >
+                <strong>Inspeccionando Banda {bandaActivaInfo.numBanda}</strong>
+                {bandaActivaInfo.claveBase && (
+                  <span>
+                    {" "}
+                    · Cubo de «{peliculaBase?.titulo}»: <code>({bandaActivaInfo.claveBase})</code>
+                  </span>
+                )}
+                <div style={{ marginTop: "4px" }}>
+                  {bandaActivaInfo.hayColisionConBase ? (
+                    <span style={{ color: "#1a9e72", fontWeight: "bold" }}>
+                      ✓ ¡Colisión en el cubo! La entrada B{bandaActivaInfo.numBanda} = TRUE activa el OR y promueve a:{" "}
+                      {bandaActivaInfo.coincidenciasConBase.join(", ")}.
+                    </span>
+                  ) : (
+                    <span style={{ opacity: 0.85 }}>
+                      ✕ Ningún otro elemento cayó en el mismo cubo que la base en esta banda (B{bandaActivaInfo.numBanda} = FALSE). El OR sigue buscando en las demás bandas.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2 Columnas: Estado acumulado de candidatos (Izquierda) vs Cubos de la banda actual (Derecha) */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: "16px",
+              alignItems: "start",
+            }}
+          >
+            {/* Izquierda: Evaluación OR acumulada elemento por elemento */}
+            <div
+              style={{
+                border: "1px solid rgba(128,128,128,0.28)",
+                borderRadius: "14px",
+                padding: "12px",
+                background: "rgba(128,128,128,0.03)",
+              }}
+            >
+              <h4 style={{ margin: "0 0 6px", fontSize: "0.95rem" }}>
+                Estado de cada {esPersonalizado ? "elemento" : "película"} (tras {bandasEvaluadasCount} de {totalBandasPaso4} bandas)
+              </h4>
+              <p className="nota" style={{ fontSize: "0.8rem", marginBottom: "10px" }}>
+                Si al menos 1 banda encendida es <strong>TRUE</strong>, el resultado del <strong>OR</strong> es candidato.
+              </p>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {peliculasComparadas.map((p) => {
+                  const bandasAcierto = candidatasAcumuladasPaso4.get(p.titulo) || [];
+                  const esCandidata = bandasAcierto.length > 0;
+                  const aciertoJustoAhora = bandaActivaInfo?.coincidenciasConBase.includes(p.titulo);
+
+                  return (
+                    <div
+                      key={p.id}
+                      style={{
+                        padding: "9px 11px",
+                        borderRadius: "10px",
+                        border: aciertoJustoAhora
+                          ? "2px solid #1a9e72"
+                          : esCandidata
+                          ? "1px solid rgba(26, 158, 114, 0.45)"
+                          : "1px solid rgba(128,128,128,0.28)",
+                        background: esCandidata ? "rgba(26, 158, 114, 0.08)" : "rgba(255,255,255,0.02)",
+                        transition: "all 0.2s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                        <strong style={{ fontSize: "0.88rem" }}>{p.titulo}</strong>
+                        <span
+                          style={{
+                            fontFamily: "monospace",
+                            fontSize: "0.76rem",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: esCandidata ? "rgba(26, 158, 114, 0.22)" : "rgba(128,128,128,0.18)",
+                            color: esCandidata ? "#1a9e72" : "inherit",
+                            fontWeight: "bold",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {esCandidata ? "OR = TRUE (Candidata)" : "OR = FALSE"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.78rem", opacity: 0.8, marginTop: "4px" }}>
+                        {esCandidata
+                          ? `Coincidió en: ${bandasAcierto.map((num) => `Banda ${num}`).join(" ∨ ")}`
+                          : "Aún no ha coincidido en ninguna de las bandas evaluadas"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Derecha: Cubos con colisión en la banda actual y resumen */}
+            <div
+              style={{
+                border: "1px solid rgba(128,128,128,0.28)",
+                borderRadius: "14px",
+                padding: "12px",
+                background: "rgba(128,128,128,0.03)",
+              }}
+            >
+              <h4 style={{ margin: "0 0 6px", fontSize: "0.95rem" }}>
+                Cubos con colisión en Banda {bandaActivaInfo?.numBanda ?? 1}
+              </h4>
+              <p className="nota" style={{ fontSize: "0.8rem", marginBottom: "10px" }}>
+                Dos elementos caen en el mismo cubo solo si sus {r} valores de esta banda son idénticos.
+              </p>
+
+              {!bandaActivaInfo || bandaActivaInfo.cubos.length === 0 ? (
+                <p className="nota" style={{ fontSize: "0.85rem" }}>
+                  No hay cubos compartidos en la Banda {bandaActivaInfo?.numBanda ?? 1}.
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {bandaActivaInfo.cubos.map((c, idx) => {
+                    const incluyeBase = peliculaBase && (c.peliculas || []).includes(peliculaBase.titulo);
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "9px 11px",
+                          borderRadius: "10px",
+                          border: incluyeBase ? "1.5px solid #1a9e72" : "1px solid rgba(128,128,128,0.28)",
+                          background: incluyeBase ? "rgba(26, 158, 114, 0.1)" : "transparent",
+                          fontSize: "0.84rem",
+                        }}
+                      >
+                        <div style={{ marginBottom: "4px" }}>
+                          <strong>Cubo</strong> <code>({(c.clave || []).join(", ")})</code>
+                          {incluyeBase && (
+                            <span className="insignia-base" style={{ marginLeft: "8px", marginBottom: 0 }}>
+                              ★ Incluye base
+                            </span>
+                          )}
+                        </div>
+                        <div>{(c.peliculas || []).join(" · ")}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {cubos_con_colision.length === 0 && (
+                <p className="vacio" style={{ marginTop: "10px" }}>
+                  Ningún par coincidió en ninguna banda. Prueba con más bandas (b) o menos filas por banda (r).
+                </p>
+              )}
+            </div>
+          </div>
         </section>
       )}
 
