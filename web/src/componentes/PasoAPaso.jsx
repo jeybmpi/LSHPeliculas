@@ -48,7 +48,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
     }
   }, []);
 
-  // Sincroniza automáticamente con la película buscada + hasta 7 parecidas (límite máximo de 8 de la API)
+  // Sincroniza con la película buscada + parecidas + candidatas extra por debajo del umbral (hasta 8 en total)
   useEffect(() => {
     if (!contextoBusqueda?.pelicula) return;
 
@@ -64,21 +64,24 @@ export default function PasoAPaso({ contextoBusqueda }) {
       setNotaOptima("");
       setPeliculaObjetivo(pelicula);
 
+      // Reservamos hasta 5 cupos para las que pasaron el umbral y dejamos al menos 2-3 para las que no lo pasan
+      const maxAceptadas = parecidas.length > 0 ? 5 : 0;
       const ids = [pelicula.id];
       for (const p of parecidas) {
-        if (ids.length >= 8) break;
+        if (ids.length >= maxAceptadas + 1) break;
         if (!ids.includes(p.id)) {
           ids.push(p.id);
         }
       }
 
-      if (ids.length < 2) {
+      // Completa hasta 8 películas con otras del catálogo para que aparezcan descartadas (< umbral) en el Paso 5
+      if (ids.length < 8) {
         try {
-          const extra = await api.buscarPeliculas("", 5);
+          const extra = await api.buscarPeliculas("", 12);
           for (const p of extra) {
+            if (ids.length >= 8) break;
             if (!ids.includes(p.id)) {
               ids.push(p.id);
-              break;
             }
           }
         } catch {
@@ -185,7 +188,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
         <div className="controles">
           {peliculaObjetivo ? (
             <p className="resumen">
-              Mostrando el paso a paso de: <strong>{peliculaObjetivo.titulo}</strong> (junto con sus {idsCatalogo.length - 1} principales coincidencias)
+              Mostrando el paso a paso de: <strong>{peliculaObjetivo.titulo}</strong> (junto con {idsCatalogo.length - 1} películas evaluadas)
             </p>
           ) : (
             <p className="nota">
@@ -292,7 +295,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
           disabled={cargando}
           title="Calcula y ejecuta la combinación óptima para este caso"
         >
-          ✨ Combinación óptima
+          Combinación óptima
         </button>
         <button
           type="button"

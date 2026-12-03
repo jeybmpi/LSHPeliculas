@@ -201,25 +201,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             (c.tituloB === peliculaBase.titulo && c.tituloA === p.titulo)
         );
 
-        // 2. Busca Jaccard real en la matriz o en estimaciones
-        let jReal = cand?.jaccardReal ?? null;
-        if (jReal === null && jaccard_real?.matriz && idxBase >= 0) {
-          const idxOtra = peliculas.findIndex((x) => x.id === p.id);
-          if (idxOtra >= 0) {
-            jReal = Number(jaccard_real.matriz[idxBase]?.[idxOtra] ?? 0);
-          }
-        }
-        if (jReal === null) {
-          const estObj = (estimaciones || []).find(
-            (e) =>
-              Array.isArray(e.par) &&
-              ((e.par[0] === peliculaBase.id && e.par[1] === p.id) ||
-                (e.par[1] === peliculaBase.id && e.par[0] === p.id))
-          );
-          jReal = estObj?.jaccard_real ?? 0;
-        }
-
-        // 3. Jaccard estimado por MinHash
+        // 2. Jaccard estimado por MinHash
         let jEst = cand?.jaccardEst ?? null;
         if (jEst === null && Array.isArray(peliculaBase.firma) && Array.isArray(p.firma) && p.firma.length > 0) {
           const len = Math.min(peliculaBase.firma.length, p.firma.length);
@@ -228,6 +210,31 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             if (peliculaBase.firma[k] === p.firma[k]) eq++;
           }
           jEst = len > 0 ? eq / len : 0;
+        }
+
+        // 3. Busca Jaccard real en la matriz, en estimaciones (por id o título) o usa jEst como respaldo
+        let jReal = cand?.jaccardReal ?? null;
+        if (jReal === null && jaccard_real?.matriz && idxBase >= 0) {
+          const idxOtra = peliculas.findIndex((x) => x.id === p.id);
+          if (idxOtra >= 0 && jaccard_real.matriz[idxBase]?.[idxOtra] !== undefined) {
+            jReal = Number(jaccard_real.matriz[idxBase][idxOtra]);
+          }
+        }
+        if (jReal === null) {
+          const estObj = (estimaciones || []).find(
+            (e) =>
+              (Array.isArray(e.par) &&
+                ((e.par[0] === peliculaBase.id && e.par[1] === p.id) ||
+                  (e.par[1] === peliculaBase.id && e.par[0] === p.id))) ||
+              (e.a === peliculaBase.titulo && e.b === p.titulo) ||
+              (e.b === peliculaBase.titulo && e.a === p.titulo)
+          );
+          if (estObj?.jaccard_real !== undefined && estObj?.jaccard_real !== null) {
+            jReal = Number(estObj.jaccard_real);
+          }
+        }
+        if (jReal === null) {
+          jReal = jEst ?? 0;
         }
 
         const esCandidataLSH = Boolean(cand);
@@ -626,7 +633,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               }}
             >
               <h4 style={{ margin: "0 0 8px", fontSize: "0.95rem" }}>
-                {esPersonalizado ? "Elementos y sus firmas MinHash" : "Película buscada y candidatas parecidas"}
+                {esPersonalizado ? "Elementos y sus firmas MinHash" : "Película buscada y candidatas evaluadas"}
               </h4>
               <p className="nota" style={{ fontSize: "0.82rem", marginBottom: "10px" }}>
                 Cada bloque es <code>SIG[1..{filasReveladas}]</code>. El borde verde indica coincidencia exacta con{" "}
@@ -1163,30 +1170,28 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                   <g
                     key={item.id}
                     style={{
-                      opacity: revelada ? 1 : 0.2,
+                      opacity: revelada ? 1 : 0.45,
                       transition: "opacity 0.25s ease",
                     }}
                   >
                     <circle
                       cx={toX(sVal)}
                       cy={toY(pVal)}
-                      r={revelada ? 6 : 4}
+                      r={revelada ? 6 : 4.5}
                       fill={aceptada ? "#1a9e72" : "#d64242"}
                       stroke="#ffffff"
                       strokeWidth="2"
                     />
-                    {revelada && (
-                      <text
-                        x={toX(sVal)}
-                        y={toY(pVal) - (idx % 2 === 0 ? 10 : 21)}
-                        textAnchor={sVal > 0.78 ? "end" : sVal < 0.18 ? "start" : "middle"}
-                        fill={aceptada ? "#1a9e72" : "#d64242"}
-                        fontSize="10"
-                        fontWeight="bold"
-                      >
-                        {item.titulo.length > 16 ? `${item.titulo.slice(0, 16)}…` : item.titulo} ({fmt(sVal, 2)})
-                      </text>
-                    )}
+                    <text
+                      x={toX(sVal)}
+                      y={toY(pVal) - (idx % 3 === 0 ? 10 : idx % 3 === 1 ? 21 : 32)}
+                      textAnchor={sVal > 0.78 ? "end" : sVal < 0.18 ? "start" : "middle"}
+                      fill={aceptada ? "#1a9e72" : "#d64242"}
+                      fontSize="10"
+                      fontWeight="bold"
+                    >
+                      {item.titulo.length > 16 ? `${item.titulo.slice(0, 16)}…` : item.titulo} ({fmt(sVal, 2)})
+                    </text>
                   </g>
                 );
               })}
@@ -1249,7 +1254,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                           borderRadius: "10px",
                           border: "1px solid rgba(214, 66, 66, 0.3)",
                           background: "rgba(255, 255, 255, 0.02)",
-                          opacity: evaluada ? 1 : 0.38,
+                          opacity: evaluada ? 1 : 0.55,
                           transition: "opacity 0.25s ease",
                         }}
                       >
@@ -1322,7 +1327,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                           borderRadius: "10px",
                           border: "1px solid rgba(26, 158, 114, 0.38)",
                           background: "rgba(255, 255, 255, 0.02)",
-                          opacity: evaluada ? 1 : 0.38,
+                          opacity: evaluada ? 1 : 0.55,
                           transition: "opacity 0.25s ease",
                         }}
                       >

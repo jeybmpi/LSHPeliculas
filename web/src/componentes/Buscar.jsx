@@ -120,7 +120,7 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
           />
         </label>
         <button type="button" onClick={aplicarOptima} disabled={cargando} title="Calcula b y r óptimos para el Jaccard mínimo elegido">
-          ✨ Combinación óptima
+          Combinación óptima
         </button>
         <button type="button" className="principal" onClick={() => buscar()} disabled={!pelicula || cargando}>
           Buscar de nuevo
@@ -175,7 +175,7 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
                   whiteSpace: "nowrap",
                 }}
               >
-                ⏱ Tiempo: {tiempoTexto}
+                Tiempo: {tiempoTexto}
               </span>
             )}
           </div>
