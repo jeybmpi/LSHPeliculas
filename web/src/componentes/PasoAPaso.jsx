@@ -10,6 +10,7 @@ const MAXIMO_PROPIO = 8;
 
 const CASO_INICIAL = {
   modo: "textos",
+  k: 3,
   items: [
     { nombre: "Texto 1", contenido: "la nube permite alquilar recursos por demanda" },
     { nombre: "Texto 2", contenido: "la nube permite rentar recursos por demanda" },
@@ -22,7 +23,6 @@ export default function PasoAPaso({ contextoBusqueda }) {
   const [peliculaObjetivo, setPeliculaObjetivo] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
-  const [k, setK] = useState(3);
   const [umbral, setUmbral] = useState(0.3);
   const [notaOptima, setNotaOptima] = useState("");
   const [propio, setPropio] = useState(CASO_INICIAL);
@@ -40,7 +40,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
   // Carga inicial por defecto si aún no se ha buscado ninguna película
   useEffect(() => {
     if (!contextoBusqueda) {
-      medirYEjecutar({ b, r, k }).then((resultado) => {
+      medirYEjecutar({ b, r }).then((resultado) => {
         if (resultado?.peliculas) {
           setIdsCatalogo(resultado.peliculas.map((p) => p.id));
         }
@@ -56,12 +56,10 @@ export default function PasoAPaso({ contextoBusqueda }) {
       const { pelicula, parecidas, tiempoMs } = contextoBusqueda;
       const bActual = contextoBusqueda.b ?? b;
       const rActual = contextoBusqueda.r ?? r;
-      const kActual = contextoBusqueda.k ?? k;
       const umbralActual = contextoBusqueda.umbral ?? umbral;
 
       setB(bActual);
       setR(rActual);
-      setK(kActual);
       setUmbral(umbralActual);
       setNotaOptima("");
       setPeliculaObjetivo(pelicula);
@@ -91,28 +89,26 @@ export default function PasoAPaso({ contextoBusqueda }) {
       if (ids.length >= 2) {
         setFuente("catalogo");
         setIdsCatalogo(ids);
-        await medirYEjecutar({ ids, b: bActual, r: rActual, k: kActual }, tiempoMs ?? null);
+        await medirYEjecutar({ ids, b: bActual, r: rActual }, tiempoMs ?? null);
       }
     }
 
     cargarDesdeBusqueda();
   }, [contextoBusqueda]);
 
-  function ejecutarCatalogo(params = { b, r, k }) {
+  function ejecutarCatalogo(params = { b, r }) {
     medirYEjecutar({
       ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined,
       b: params.b,
       r: params.r,
-      k: params.k,
     });
   }
 
-  function ejecutarPropio(params = { b, r, k }) {
+  function ejecutarPropio(params = { b, r, k: propio.k }) {
     setPeliculaObjetivo(null);
     medirYEjecutar({
       b: params.b,
       r: params.r,
-      k: params.k,
       personalizado: { modo: propio.modo, k: params.k, items: propio.items },
     });
   }
@@ -126,20 +122,23 @@ export default function PasoAPaso({ contextoBusqueda }) {
 
     setB(opt.b);
     setR(opt.r);
-    setK(opt.k);
-
-    const detalleK =
-      fuente === "propio" && propio.modo === "textos"
-        ? `, k=${opt.k} palabras/shingle (ajustado a la longitud de tus textos)`
-        : `, k=${opt.k}`;
-
-    setNotaOptima(
-      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}${detalleK} (t≈${fmt(opt.umbralReal, 2)}).`
-    );
 
     if (fuente === "catalogo") {
-      ejecutarCatalogo({ b: opt.b, r: opt.r, k: opt.k });
+      setNotaOptima(
+        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (t≈${fmt(opt.umbralReal, 2)}).`
+      );
+      ejecutarCatalogo({ b: opt.b, r: opt.r });
     } else {
+      if (propio.modo === "textos") {
+        setPropio((prev) => ({ ...prev, k: opt.k }));
+      }
+      const detalleK =
+        propio.modo === "textos"
+          ? `, k=${opt.k} palabras/shingle (ajustado a la longitud de tus textos)`
+          : "";
+      setNotaOptima(
+        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}${detalleK} (t≈${fmt(opt.umbralReal, 2)}).`
+      );
       ejecutarPropio({ b: opt.b, r: opt.r, k: opt.k });
     }
   }
@@ -206,7 +205,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
                   setNotaOptima("");
                 }}
               >
-                <option value="textos">Textos (se vuelven shingles de palabras de tamaño k)</option>
+                <option value="textos">Textos (se vuelven shingles de palabras)</option>
                 <option value="conjuntos">Conjuntos (valores separados por comas)</option>
               </select>
             </label>
@@ -258,20 +257,21 @@ export default function PasoAPaso({ contextoBusqueda }) {
             }}
           />
         </label>
-        <label>
-          Shingles (k)
-          <input
-            type="number"
-            min="1"
-            max="10"
-            value={k}
-            disabled={fuente === "propio" && propio.modo === "conjuntos"}
-            onChange={(e) => {
-              setK(Number(e.target.value));
-              setNotaOptima("");
-            }}
-          />
-        </label>
+        {fuente === "propio" && propio.modo === "textos" && (
+          <label>
+            Shingles (k)
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={propio.k}
+              onChange={(e) => {
+                setPropio({ ...propio, k: Number(e.target.value) });
+                setNotaOptima("");
+              }}
+            />
+          </label>
+        )}
         <label>
           Umbral Jaccard
           <input
@@ -290,7 +290,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
           type="button"
           onClick={aplicarOptima}
           disabled={cargando}
-          title="Calcula y ejecuta la combinación óptima de b, r y k para este caso"
+          title="Calcula y ejecuta la combinación óptima para este caso"
         >
           ✨ Combinación óptima
         </button>
@@ -311,7 +311,8 @@ export default function PasoAPaso({ contextoBusqueda }) {
       )}
 
       <p className="nota">
-        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r) con shingles k={k}
+        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r)
+        {fuente === "propio" && propio.modo === "textos" ? ` con shingles k=${propio.k}` : ""}
         {b > 0 && r > 0 ? ` · punto de inflexión de la Curva en S: t≈${fmt(umbralAprox(b, r), 2)}.` : "."}
       </p>
 

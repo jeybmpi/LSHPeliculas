@@ -50,7 +50,7 @@ function consulta(parametros) {
 export const api = {
   info: () => pedir("/info"),
   buscarPeliculas: (q, limite = 8) => pedir(`/peliculas${consulta({ q, limite })}`),
-  parecidas: (id, { b, r, k, umbral, maximo = 10 }) => pedir(`/peliculas/${id}/parecidas${consulta({ b, r, k, umbral, maximo })}`),
+  parecidas: (id, { b, r, umbral, maximo = 10 }) => pedir(`/peliculas/${id}/parecidas${consulta({ b, r, umbral, maximo })}`),
   pasoAPaso: (cuerpo) => pedir("/paso-a-paso", { metodo: "POST", cuerpo }),
   comparar: (cuerpo) => pedir("/comparar", { metodo: "POST", cuerpo }),
   curvaS: (b, r, s) => pedir(`/teoria/curva-s${consulta({ b, r, s })}`),

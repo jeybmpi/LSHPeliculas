@@ -15,13 +15,12 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [pelicula, setPelicula] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
-  const [k, setK] = useState(3);
   const [umbral, setUmbral] = useState(0.3);
   const [tiempoMs, setTiempoMs] = useState(null);
   const [notaOptima, setNotaOptima] = useState("");
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
-  function buscar(elegida = pelicula, params = { b, r, k, umbral }) {
+  function buscar(elegida = pelicula, params = { b, r, umbral }) {
     if (!elegida) return;
     const t0 = performance.now();
     ejecutar(elegida.id, params).then((res) => {
@@ -33,7 +32,6 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
         onResultadoBusqueda(elegida, res.parecidas || [], {
           b: params.b,
           r: params.r,
-          k: params.k,
           umbral: params.umbral,
           tiempoMs: tiempoFinal,
         });
@@ -50,12 +48,11 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
     const opt = combinacionOptima({ umbral, modo: "catalogo" });
     setB(opt.b);
     setR(opt.r);
-    setK(opt.k);
     setNotaOptima(
-      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}, k=${opt.k} (umbral teórico t≈${fmt(opt.umbralReal, 2)}).`
+      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (umbral teórico t≈${fmt(opt.umbralReal, 2)}).`
     );
     if (pelicula) {
-      buscar(pelicula, { b: opt.b, r: opt.r, k: opt.k, umbral });
+      buscar(pelicula, { b: opt.b, r: opt.r, umbral });
     }
   }
 
@@ -109,19 +106,6 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
           />
         </label>
         <label>
-          Shingles (k)
-          <input
-            type="number"
-            min="1"
-            max="10"
-            value={k}
-            onChange={(e) => {
-              setK(Number(e.target.value));
-              setNotaOptima("");
-            }}
-          />
-        </label>
-        <label>
           Jaccard mínimo a mostrar
           <input
             type="number"
@@ -135,7 +119,7 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
             }}
           />
         </label>
-        <button type="button" onClick={aplicarOptima} disabled={cargando} title="Calcula b, r y k óptimos para el Jaccard mínimo elegido">
+        <button type="button" onClick={aplicarOptima} disabled={cargando} title="Calcula b y r óptimos para el Jaccard mínimo elegido">
           ✨ Combinación óptima
         </button>
         <button type="button" className="principal" onClick={() => buscar()} disabled={!pelicula || cargando}>
@@ -151,8 +135,8 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
 
       {b > 0 && r > 0 && (
         <p className="nota">
-          Con b={b}, r={r} y k={k}, LSH empieza a proponer parejas con Jaccard cerca de {fmt(umbralAprox(b, r), 2)} ({b * r} hashes). Más bandas
-          o menos filas encuentran más parejas, pero revisan más candidatas.
+          Con b={b} y r={r}, LSH empieza a proponer parejas con Jaccard cerca de {fmt(umbralAprox(b, r), 2)} ({b * r} hashes). Más bandas o menos
+          filas encuentran más parejas, pero revisan más candidatas.
         </p>
       )}
 
