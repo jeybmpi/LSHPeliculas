@@ -221,7 +221,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         .sort((x, y) => y.jaccardReal - x.jaccardReal)
     : candidatasNormalizadas;
 
-  // Datos estructurados por banda para la animación OR del Paso 4
+  // Datos estructurados por banda (usado en Paso 3 y Paso 4)
   const datosBandasPaso4 = useMemo(() => {
     return Array.from({ length: totalBandasPaso4 }, (_, idx) => {
       const numBanda = idx + 1;
@@ -264,6 +264,31 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       };
     });
   }, [totalBandasPaso4, bandas, cubos_con_colision, peliculaBase]);
+
+  // Resumen de candidatos detectados en el Paso 3 (cuántas bandas AND cumplió cada elemento)
+  const resumenBandasPaso3 = useMemo(() => {
+    const bandasConAcierto = datosBandasPaso4.filter((item) => item.hayColisionConBase);
+    const porElemento = peliculasComparadas
+      .map((p) => {
+        const bandasCoincide = datosBandasPaso4
+          .filter((item) => item.coincidenciasConBase.includes(p.titulo))
+          .map((item) => item.numBanda);
+        return {
+          id: p.id,
+          titulo: p.titulo,
+          bandasCoincide,
+          esCandidato: bandasCoincide.length > 0,
+        };
+      })
+      .sort((aItem, bItem) => bItem.bandasCoincide.length - aItem.bandasCoincide.length);
+
+    const candidatos = porElemento.filter((item) => item.esCandidato);
+    return {
+      bandasConAcierto,
+      porElemento,
+      candidatos,
+    };
+  }, [datosBandasPaso4, peliculasComparadas]);
 
   // Evaluación completa de TODAS las películas comparadas frente a peliculaBase para el Paso 5
   const evaluacionesPaso5 = useMemo(() => {
@@ -357,7 +382,6 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
   const bandaActivaInfo = datosBandasPaso4[bandaActualIdx];
 
   const bandasEvaluadasSlice = datosBandasPaso4.slice(0, bandasEvaluadasCount);
-  const bandasConAciertoAcumuladas = bandasEvaluadasSlice.filter((item) => item.hayColisionConBase);
   const candidatasAcumuladasPaso4 = useMemo(() => {
     const mapa = new Map();
     for (const bItem of bandasEvaluadasSlice) {
@@ -919,7 +943,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
       )}
 
       {/* =====================================================================
-          PASO 3: BANDAS
+          PASO 3: BANDAS + RESUMEN DE CANDIDATOS DETECTADOS
          ===================================================================== */}
       {paso === 2 && (
         <section className="etapa">
@@ -928,6 +952,86 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             Dos películas solo coinciden en una banda si sus <strong>{r} valores son idénticos</strong> a los de{" "}
             <strong>{peliculaBase?.titulo}</strong> (regla <strong>AND</strong>).
           </p>
+
+          {/* Resumen claro de cuántos candidatos se encontraron en las bandas */}
+          <div
+            style={{
+              border: "1px solid rgba(26, 158, 114, 0.45)",
+              borderRadius: "14px",
+              padding: "12px 14px",
+              marginTop: "12px",
+              marginBottom: "14px",
+              background: "rgba(26, 158, 114, 0.06)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+                marginBottom: "10px",
+              }}
+            >
+              <strong style={{ fontSize: "0.98rem" }}>
+                Resumen de candidatos detectados con «{peliculaBase?.titulo}»:
+              </strong>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", fontFamily: "monospace", fontSize: "0.82rem" }}>
+                <span
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: "999px",
+                    background: "rgba(65, 89, 210, 0.16)",
+                    fontWeight: "bold",
+                  }}
+                >
+                  Bandas con acierto: {resumenBandasPaso3.bandasConAcierto.length} / {totalBandasPaso4}
+                </span>
+                <span
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: "999px",
+                    background:
+                      resumenBandasPaso3.candidatos.length > 0
+                        ? "rgba(26, 158, 114, 0.22)"
+                        : "rgba(214, 66, 66, 0.18)",
+                    color: resumenBandasPaso3.candidatos.length > 0 ? "#1a9e72" : "#d64242",
+                    fontWeight: "bold",
+                  }}
+                >
+                  Candidatos encontrados: {resumenBandasPaso3.candidatos.length} de {peliculasComparadas.length}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              {resumenBandasPaso3.porElemento.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: "9px",
+                    border: item.esCandidato
+                      ? "1.5px solid #1a9e72"
+                      : "1px solid rgba(128,128,128,0.3)",
+                    background: item.esCandidato ? "rgba(26, 158, 114, 0.14)" : "rgba(255, 255, 255, 0.02)",
+                    fontSize: "0.82rem",
+                  }}
+                >
+                  <strong>{item.titulo}</strong>:{" "}
+                  {item.esCandidato ? (
+                    <span style={{ color: "#1a9e72", fontWeight: "bold" }}>
+                      ✓ Candidato ({item.bandasCoincide.length} banda{item.bandasCoincide.length > 1 ? "s" : ""}:{" "}
+                      {item.bandasCoincide.map((n) => `B${n}`).join(", ")})
+                    </span>
+                  ) : (
+                    <span style={{ opacity: 0.72 }}>✕ 0 bandas en común (descartado)</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
 
           <div
             style={{
