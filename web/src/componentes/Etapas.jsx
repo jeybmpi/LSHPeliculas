@@ -58,7 +58,6 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
   const b = Number(resultado?.b ?? resultado?.parametros?.b ?? 0);
   const r = Number(resultado?.r ?? resultado?.parametros?.r ?? 0);
-  const umbralTeorico = b > 0 && r > 0 ? Math.pow(1 / b, 1 / r) : umbral;
   const tiempoTexto = formatearTiempo(tiempoMs ?? resultado?.tiempo_ms ?? null);
 
   // Asegura que cada película tenga su vector `firma` completo
@@ -194,14 +193,12 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
 
     return peliculasComparadas
       .map((p) => {
-        // 1. Busca si fue candidata LSH
         const cand = candidatasFiltradas.find(
           (c) =>
             (c.tituloA === peliculaBase.titulo && c.tituloB === p.titulo) ||
             (c.tituloB === peliculaBase.titulo && c.tituloA === p.titulo)
         );
 
-        // 2. Jaccard estimado por MinHash
         let jEst = cand?.jaccardEst ?? null;
         if (jEst === null && Array.isArray(peliculaBase.firma) && Array.isArray(p.firma) && p.firma.length > 0) {
           const len = Math.min(peliculaBase.firma.length, p.firma.length);
@@ -212,7 +209,6 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
           jEst = len > 0 ? eq / len : 0;
         }
 
-        // 3. Busca Jaccard real en la matriz, en estimaciones (por id o título) o usa jEst como respaldo
         let jReal = cand?.jaccardReal ?? null;
         if (jReal === null && jaccard_real?.matriz && idxBase >= 0) {
           const idxOtra = peliculas.findIndex((x) => x.id === p.id);
@@ -970,11 +966,9 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
         <section className="etapa">
           <p>
             La <strong>Curva en S</strong> <span style={{ fontFamily: "monospace" }}>P(candidata) = 1 − (1 − s<sup>r</sup>)<sup>b</sup></span>{" "}
-            divide el resultado en dos lados alrededor del umbral de Jaccard <strong>{fmt(umbral, 2)}</strong>: a la{" "}
-            <strong style={{ color: "#d64242" }}>izquierda quedan las descartadas</strong> (no cumplieron{" "}
-            <code>s ≥ {fmt(umbral, 2)}</code>) y a la{" "}
-            <strong style={{ color: "#1a9e72" }}>derecha quedan las escogidas</strong> (cumplieron{" "}
-            <code>s ≥ {fmt(umbral, 2)}</code>).
+            divide el resultado en dos lados alrededor del umbral de Jaccard definido en la búsqueda (<strong>{fmt(umbral, 2)}</strong>): a la{" "}
+            <strong style={{ color: "#d64242" }}>izquierda quedan las que no pasaron</strong> (<code>s &lt; {fmt(umbral, 2)}</code>) y a la{" "}
+            <strong style={{ color: "#1a9e72" }}>derecha quedan las que sí pasaron</strong> (<code>s ≥ {fmt(umbral, 2)}</code>).
           </p>
 
           {/* Barra de control de la animación de la Curva en S */}
@@ -1043,7 +1037,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               role="img"
               aria-label="Curva en S con películas descartadas a la izquierda y escogidas a la derecha"
             >
-              {/* Izquierda: Zona de Descartadas (s < umbral) */}
+              {/* Izquierda: Zona de las que NO pasaron (s < umbral) */}
               <rect
                 x={toX(0)}
                 y={padT}
@@ -1059,10 +1053,10 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 fontSize="11"
                 fontWeight="bold"
               >
-                ← DESCARTADAS (&lt; {fmt(umbral, 2)})
+                ← NO PASARON (&lt; {fmt(umbral, 2)})
               </text>
 
-              {/* Derecha: Zona de Escogidas (s >= umbral) */}
+              {/* Derecha: Zona de las que SÍ pasaron (s >= umbral) */}
               <rect
                 x={toX(umbral)}
                 y={padT}
@@ -1078,7 +1072,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 fontSize="11"
                 fontWeight="bold"
               >
-                ESCOGIDAS (≥ {fmt(umbral, 2)}) →
+                SÍ PASARON (≥ {fmt(umbral, 2)}) →
               </text>
 
               {/* Rejilla horizontal y etiquetas Y */}
@@ -1108,40 +1102,27 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 Similitud de Jaccard (s)
               </text>
 
-              {/* Línea umbral teórico t ≈ (1/b)^(1/r) */}
-              {umbralTeorico > 0 && umbralTeorico < 1 && (
-                <g>
-                  <line
-                    x1={toX(umbralTeorico)}
-                    y1={padT}
-                    x2={toX(umbralTeorico)}
-                    y2={padT + plotH}
-                    stroke="#f59e0b"
-                    strokeWidth="1.5"
-                    strokeDasharray="4 4"
-                  />
-                  <text
-                    x={toX(umbralTeorico) + 4}
-                    y={padT + plotH - 8}
-                    fill="#f59e0b"
-                    fontSize="10"
-                    fontWeight="bold"
-                  >
-                    t≈{fmt(umbralTeorico, 2)}
-                  </text>
-                </g>
-              )}
-
-              {/* Línea vertical divisoria del umbral de Jaccard */}
-              <line
-                x1={toX(umbral)}
-                y1={padT}
-                x2={toX(umbral)}
-                y2={padT + plotH}
-                stroke="#1a9e72"
-                strokeWidth="2"
-                strokeDasharray="5 3"
-              />
+              {/* Única línea divisoria: umbral de Jaccard definido en la búsqueda */}
+              <g>
+                <line
+                  x1={toX(umbral)}
+                  y1={padT}
+                  x2={toX(umbral)}
+                  y2={padT + plotH}
+                  stroke="#1a9e72"
+                  strokeWidth="2.5"
+                  strokeDasharray="5 3"
+                />
+                <text
+                  x={toX(umbral) + 5}
+                  y={padT + plotH - 8}
+                  fill="#1a9e72"
+                  fontSize="10.5"
+                  fontWeight="bold"
+                >
+                  Jaccard = {fmt(umbral, 2)}
+                </text>
+              </g>
 
               {/* Curva S completa tenue de guía */}
               <path d={pathCurvaS} fill="none" stroke="rgba(65, 89, 210, 0.25)" strokeWidth="2.5" />
@@ -1159,7 +1140,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
                 strokeWidth="1.5"
               />
 
-              {/* Puntos de todas las películas evaluadas (Descartadas a la izq, Escogidas a la der) */}
+              {/* Puntos de todas las películas evaluadas (No pasaron a la izq, Sí pasaron a la der) */}
               {evaluacionesPaso5.map((item, idx) => {
                 const sVal = item.jaccardReal;
                 const pVal = probCurvaS(sVal, b, r);
@@ -1201,7 +1182,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             </svg>
           </div>
 
-          {/* Panel en 2 columnas: IZQUIERDA (Descartadas) vs DERECHA (Escogidas) */}
+          {/* Panel en 2 columnas: IZQUIERDA (No pasaron) vs DERECHA (Sí pasaron) */}
           <div
             style={{
               display: "grid",
@@ -1210,7 +1191,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               alignItems: "start",
             }}
           >
-            {/* COLUMNA IZQUIERDA: PELÍCULAS DESCARTADAS (< umbral) */}
+            {/* COLUMNA IZQUIERDA: NO PASARON (< umbral) */}
             <div
               style={{
                 border: "1px solid rgba(214, 66, 66, 0.4)",
@@ -1221,7 +1202,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                 <strong style={{ color: "#d64242", fontSize: "0.98rem" }}>
-                  ✕ Descartadas (s &lt; {fmt(umbral, 2)})
+                  ✕ No pasaron (s &lt; {fmt(umbral, 2)})
                 </strong>
                 <span
                   style={{
@@ -1283,7 +1264,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
               )}
             </div>
 
-            {/* COLUMNA DERECHA: PELÍCULAS ESCOGIDAS (>= umbral) */}
+            {/* COLUMNA DERECHA: SÍ PASARON (>= umbral) */}
             <div
               style={{
                 border: "1px solid rgba(26, 158, 114, 0.45)",
@@ -1294,7 +1275,7 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                 <strong style={{ color: "#1a9e72", fontSize: "0.98rem" }}>
-                  ✓ Escogidas / Recomendadas (s ≥ {fmt(umbral, 2)})
+                  ✓ Sí pasaron (s ≥ {fmt(umbral, 2)})
                 </strong>
                 <span
                   style={{
