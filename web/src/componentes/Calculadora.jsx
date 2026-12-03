@@ -25,19 +25,18 @@ function Fraccion({ num, den }) {
   );
 }
 
-// Cuatro calculadoras para resolver en vivo casos como los de verificación del enunciado (B1 a B4).
+// Tres calculadoras para resolver en vivo casos como los de verificación del enunciado (B1 a B3).
 // Cada una viene con los datos del caso del enunciado ya escritos.
 export default function Calculadora() {
   return (
     <section aria-labelledby="titulo-calculadora">
       <h2 id="titulo-calculadora">Calculadora de casos</h2>
       <p className="intro">
-        Escribe cualquier caso y la API lo resuelve con el código propio. Los valores iniciales son los casos B1 a B4 del enunciado.
+        Escribe cualquier caso y la API lo resuelve con el código propio. Los valores iniciales son los casos B1 a B3 del enunciado.
       </p>
       <TarjetaJaccard />
       <TarjetaShingles />
       <TarjetaCurva />
-      <TarjetaHiperplanos />
     </section>
   );
 }
@@ -352,51 +351,6 @@ function TarjetaCurva() {
             punto={datos.consulta}
             descripcion={`Curva en S para b=${datos.b} y r=${datos.r}`}
           />
-        </div>
-      )}
-    </Tarjeta>
-  );
-}
-
-// ---------- B4: hiperplanos aleatorios (similitud coseno) ----------
-function TarjetaHiperplanos() {
-  const [v1, setV1] = useState("1, 0");
-  const [v2, setV2] = useState("1, 1");
-  const { datos, error, cargando, ejecutar } = useAccion(api.calcHiperplanos);
-
-  return (
-    <Tarjeta
-      id="calc-hiperplanos"
-      titulo="Hiperplanos aleatorios: probabilidad de quedar del mismo lado"
-      ayuda="Un hiperplano al azar deja dos vectores del mismo lado con probabilidad 1 − θ/180, donde θ es el ángulo entre ellos en grados."
-      cargando={cargando}
-      error={error}
-      formulario={
-        <div className="formulario">
-          <label>
-            Vector 1
-            <input type="text" value={v1} onChange={(e) => setV1(e.target.value)} />
-          </label>
-          <label>
-            Vector 2
-            <input type="text" value={v2} onChange={(e) => setV2(e.target.value)} />
-          </label>
-          <button type="button" onClick={() => ejecutar(v1, v2)} disabled={cargando}>
-            Calcular
-          </button>
-        </div>
-      }
-    >
-      {datos && (
-        <div className="resultado">
-          <p>
-            Ángulo θ = <strong>{fmt(datos.angulo_grados, 2)}°</strong> (coseno {fmt(datos.coseno, 4)})
-          </p>
-          <p className="resumen">
-            <em>P</em> = 1 −{" "}
-            <Fraccion num={`${fmt(datos.angulo_grados, 2)}°`} den="180°" /> ={" "}
-            <strong>{fmt(datos.prob_mismo_lado, 4)}</strong>
-          </p>
         </div>
       )}
     </Tarjeta>
