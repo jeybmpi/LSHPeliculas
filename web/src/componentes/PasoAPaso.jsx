@@ -7,6 +7,7 @@ import EtapasPasoAPaso from "./Etapas.jsx";
 
 const MINIMO_PROPIO = 2;
 const MAXIMO_PROPIO = 8;
+const MAX_HASHES = 300;
 
 const CASO_INICIAL = {
   modo: "textos",
@@ -28,6 +29,15 @@ export default function PasoAPaso({ contextoBusqueda }) {
   const [propio, setPropio] = useState(CASO_INICIAL);
   const [tiempoLocalMs, setTiempoLocalMs] = useState(null);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
+
+  const bNum = Number(b);
+  const rNum = Number(r);
+  const totalHashes = bNum * rNum;
+  const bValido = Number.isInteger(bNum) && bNum >= 1;
+  const rValido = Number.isInteger(rNum) && rNum >= 1;
+  const umbralValido = Number(umbral) >= 0.01 && Number(umbral) <= 1;
+  const dentroDeLimite = totalHashes >= 1 && totalHashes <= MAX_HASHES;
+  const configValida = bValido && rValido && umbralValido && dentroDeLimite;
 
   async function medirYEjecutar(payload, tiempoExterno = null) {
     const t0 = performance.now();
@@ -99,20 +109,22 @@ export default function PasoAPaso({ contextoBusqueda }) {
     cargarDesdeBusqueda();
   }, [contextoBusqueda]);
 
-  function ejecutarCatalogo(params = { b, r }) {
+  function ejecutarCatalogo(params = { b: bNum, r: rNum }) {
+    if (!configValida && params.b === bNum && params.r === rNum) return;
     medirYEjecutar({
       ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined,
-      b: params.b,
-      r: params.r,
+      b: Number(params.b),
+      r: Number(params.r),
     });
   }
 
-  function ejecutarPropio(params = { b, r, k: propio.k }) {
+  function ejecutarPropio(params = { b: bNum, r: rNum, k: propio.k }) {
+    if (!configValida && params.b === bNum && params.r === rNum) return;
     setPeliculaObjetivo(null);
     medirYEjecutar({
-      b: params.b,
-      r: params.r,
-      personalizado: { modo: propio.modo, k: params.k, items: propio.items },
+      b: Number(params.b),
+      r: Number(params.r),
+      personalizado: { modo: propio.modo, k: Number(params.k), items: propio.items },
     });
   }
 
@@ -128,7 +140,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
 
     if (fuente === "catalogo") {
       setNotaOptima(
-        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (t≈${fmt(opt.umbralReal, 2)}).`
+        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (${opt.b * opt.r} hashes, t≈${fmt(opt.umbralReal, 2)}).`
       );
       ejecutarCatalogo({ b: opt.b, r: opt.r });
     } else {
@@ -140,7 +152,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
           ? `, k=${opt.k} palabras/shingle (ajustado a la longitud de tus textos)`
           : "";
       setNotaOptima(
-        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}${detalleK} (t≈${fmt(opt.umbralReal, 2)}).`
+        `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}${detalleK} (${opt.b * opt.r} hashes, t≈${fmt(opt.umbralReal, 2)}).`
       );
       ejecutarPropio({ b: opt.b, r: opt.r, k: opt.k });
     }
@@ -241,9 +253,11 @@ export default function PasoAPaso({ contextoBusqueda }) {
           <input
             type="number"
             min="1"
+            max={MAX_HASHES}
+            step="1"
             value={b}
             onChange={(e) => {
-              setB(Number(e.target.value));
+              setB(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -253,9 +267,11 @@ export default function PasoAPaso({ contextoBusqueda }) {
           <input
             type="number"
             min="1"
+            max={MAX_HASHES}
+            step="1"
             value={r}
             onChange={(e) => {
-              setR(Number(e.target.value));
+              setR(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -284,7 +300,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
             step="0.05"
             value={umbral}
             onChange={(e) => {
-              setUmbral(Number(e.target.value));
+              setUmbral(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -301,11 +317,23 @@ export default function PasoAPaso({ contextoBusqueda }) {
           type="button"
           className="principal"
           onClick={() => (fuente === "catalogo" ? ejecutarCatalogo() : ejecutarPropio())}
-          disabled={cargando}
+          disabled={cargando || !configValida}
         >
           Recalcular pasos
         </button>
       </fieldset>
+
+      {!dentroDeLimite && bValido && rValido && (
+        <p className="error" role="alert">
+          La longitud de la firma (b × r = {totalHashes} hashes) supera el límite máximo permitido de {MAX_HASHES} hashes. Reduce b o r.
+        </p>
+      )}
+
+      {(!bValido || !rValido) && (
+        <p className="error" role="alert">
+          Bandas (b) y filas por banda (r) deben ser números enteros mayores o iguales a 1.
+        </p>
+      )}
 
       {notaOptima && (
         <p className="nota" style={{ color: "#1a9e72", fontWeight: "bold" }}>
@@ -314,9 +342,9 @@ export default function PasoAPaso({ contextoBusqueda }) {
       )}
 
       <p className="nota">
-        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r)
+        Se usan {configValida ? totalHashes : "…"} funciones hash (b × r)
         {fuente === "propio" && propio.modo === "textos" ? ` con shingles k=${propio.k}` : ""}
-        {b > 0 && r > 0 ? ` · punto de inflexión de la Curva en S: t≈${fmt(umbralAprox(b, r), 2)}.` : "."}
+        {configValida ? ` · punto de inflexión de la Curva en S: t≈${fmt(umbralAprox(bNum, rNum), 2)}.` : "."}
       </p>
 
       {cargando && <Cargando texto="Calculando el paso a paso…" />}

@@ -5,6 +5,8 @@ import { combinacionOptima, fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
 
+const MAX_HASHES = 300;
+
 const formatearTiempo = (ms) => {
   if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return null;
   const val = Number(ms);
@@ -20,8 +22,15 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [notaOptima, setNotaOptima] = useState("");
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
-  function buscar(elegida = pelicula, params = { b, r, umbral }) {
-    if (!elegida) return;
+  const totalHashes = Number(b) * Number(r);
+  const bValido = Number.isInteger(Number(b)) && Number(b) >= 1;
+  const rValido = Number.isInteger(Number(r)) && Number(r) >= 1;
+  const umbralValido = Number(umbral) >= 0.01 && Number(umbral) <= 1;
+  const dentroDeLimite = totalHashes >= 1 && totalHashes <= MAX_HASHES;
+  const configValida = bValido && rValido && umbralValido && dentroDeLimite;
+
+  function buscar(elegida = pelicula, params = { b: Number(b), r: Number(r), umbral: Number(umbral) }) {
+    if (!elegida || !configValida) return;
     const t0 = performance.now();
     ejecutar(elegida.id, params).then((res) => {
       const duracion = performance.now() - t0;
@@ -49,10 +58,10 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
     setB(opt.b);
     setR(opt.r);
     setNotaOptima(
-      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (umbral teórico t≈${fmt(opt.umbralReal, 2)}).`
+      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r} (${opt.b * opt.r} hashes, umbral teórico t≈${fmt(opt.umbralReal, 2)}).`
     );
     if (pelicula) {
-      buscar(pelicula, { b: opt.b, r: opt.r, umbral });
+      buscar(pelicula, { b: opt.b, r: opt.r, umbral: Number(umbral) });
     }
   }
 
@@ -86,9 +95,11 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
           <input
             type="number"
             min="1"
+            max={MAX_HASHES}
+            step="1"
             value={b}
             onChange={(e) => {
-              setB(Number(e.target.value));
+              setB(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -98,9 +109,11 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
           <input
             type="number"
             min="1"
+            max={MAX_HASHES}
+            step="1"
             value={r}
             onChange={(e) => {
-              setR(Number(e.target.value));
+              setR(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -114,7 +127,7 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
             step="0.05"
             value={umbral}
             onChange={(e) => {
-              setUmbral(Number(e.target.value));
+              setUmbral(e.target.value === "" ? "" : Number(e.target.value));
               setNotaOptima("");
             }}
           />
@@ -122,10 +135,22 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
         <button type="button" onClick={aplicarOptima} disabled={cargando} title="Calcula b y r óptimos para el Jaccard mínimo elegido">
           Combinación óptima
         </button>
-        <button type="button" className="principal" onClick={() => buscar()} disabled={!pelicula || cargando}>
+        <button type="button" className="principal" onClick={() => buscar()} disabled={!pelicula || cargando || !configValida}>
           Buscar de nuevo
         </button>
       </fieldset>
+
+      {!dentroDeLimite && bValido && rValido && (
+        <p className="error" role="alert">
+          La longitud de la firma (b × r = {totalHashes} hashes) supera el límite máximo permitido de {MAX_HASHES} hashes. Reduce b o r.
+        </p>
+      )}
+
+      {(!bValido || !rValido) && (
+        <p className="error" role="alert">
+          Bandas (b) y filas por banda (r) deben ser números enteros mayores o iguales a 1.
+        </p>
+      )}
 
       {notaOptima && (
         <p className="nota" style={{ color: "#1a9e72", fontWeight: "bold" }}>
@@ -133,10 +158,10 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
         </p>
       )}
 
-      {b > 0 && r > 0 && (
+      {configValida && (
         <p className="nota">
-          Con b={b} y r={r}, LSH empieza a proponer parejas con Jaccard cerca de {fmt(umbralAprox(b, r), 2)} ({b * r} hashes). Más bandas o menos
-          filas encuentran más parejas, pero revisan más candidatas.
+          Con b={b} y r={r} (firma de <strong>{totalHashes} hashes</strong>), LSH empieza a proponer parejas con Jaccard cerca de{" "}
+          {fmt(umbralAprox(b, r), 2)}. Más bandas o menos filas encuentran más parejas, pero revisan más candidatas.
         </p>
       )}
 
