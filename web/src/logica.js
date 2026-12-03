@@ -21,6 +21,52 @@ export function puntosCurva(b, r, cantidad = 101) {
   });
 }
 
+// Calcula la combinación óptima de (b, r, k) para un umbral de Jaccard dado
+// y opcionalmente según el tamaño promedio de los textos/items del caso propio.
+export function combinacionOptima({ umbral = 0.3, items = null, modo = "catalogo" } = {}) {
+  const objetivo = Math.min(0.95, Math.max(0.05, Number(umbral) || 0.3));
+  let mejor = { b: 40, r: 3, error: Infinity };
+
+  // Evalúa combinaciones con presupuesto total n = b * r entre 60 y 160 hashes
+  for (let r = 1; r <= 12; r += 1) {
+    const bIdeal = Math.round(1 / Math.pow(objetivo, r));
+    for (let delta = -3; delta <= 3; delta += 1) {
+      const b = bIdeal + delta;
+      const n = b * r;
+      if (b < 2 || n < 60 || n > 160) continue;
+
+      const t = umbralAprox(b, r);
+      // Penaliza la distancia al umbral y premia acercarse a n = 120 hashes
+      const error = Math.abs(t - objetivo) + Math.abs(n - 120) * 0.0005;
+      if (error < mejor.error) {
+        mejor = { b, r, error };
+      }
+    }
+  }
+
+  // Cálculo óptimo de k (shingles)
+  let k = 3;
+  if (modo === "textos" && Array.isArray(items) && items.length > 0) {
+    const longitudes = items
+      .map((it) => String(it.contenido || "").trim().split(/\s+/).filter(Boolean).length)
+      .filter((len) => len > 0);
+    const promedioPalabras = longitudes.length > 0
+      ? longitudes.reduce((acc, v) => acc + v, 0) / longitudes.length
+      : 6;
+
+    if (promedioPalabras < 8) k = 2;
+    else if (promedioPalabras <= 25) k = 3;
+    else k = 5;
+  }
+
+  return {
+    b: mejor.b,
+    r: mejor.r,
+    k,
+    umbralReal: umbralAprox(mejor.b, mejor.r),
+  };
+}
+
 // ---------- Dibujo del Jaccard: dos círculos que se solapan ----------
 // Dos círculos del mismo radio (1) con los centros a distancia d. Devuelve el Jaccard del dibujo:
 // área del solapamiento / área de la unión. d = 0 -> 1 (idénticos); d >= 2 -> 0 (no se tocan).
@@ -81,9 +127,6 @@ export function textoOrigenResultado(origen, almacen) {
 }
 
 // ---------- Recomendación automática ----------
-// Regla: mirar el banco MÁS GRANDE; entre las configuraciones con recall >= recallMinimo,
-// quedarse con la que propone MENOS candidatas (la que menos trabajo de verificación deja).
-// Si ninguna llega al recall mínimo, quedarse con la de mayor recall.
 export function recomendar(resultados, recallMinimo = 0.9) {
   if (!resultados || resultados.length === 0) return null;
   const bloque = resultados[resultados.length - 1];
@@ -109,8 +152,6 @@ export function recomendar(resultados, recallMinimo = 0.9) {
 }
 
 // ---------- Observación sobre el tamaño ----------
-// Compara la aceleración de la primera configuración entre el banco más pequeño y el más grande.
-// Es honesta: si la ventaja no creció en estos tamaños, lo dice en vez de afirmar lo contrario.
 export function observarCrecimiento(resultados) {
   if (!resultados || resultados.length < 2) return null;
   const primero = resultados[0];
@@ -131,12 +172,10 @@ export function observarCrecimiento(resultados) {
 
 // ---------- Ayudas para dibujar gráficos SVG ----------
 
-// Devuelve una función que convierte un valor del dominio [d0, d1] a una posición del rango [r0, r1]
 export function crearEscala([d0, d1], [r0, r1]) {
   return (valor) => r0 + ((valor - d0) * (r1 - r0)) / (d1 - d0);
 }
 
-// Convierte puntos {x, y} en el texto de un trazo SVG: "M10 20 L30 40 ..."
 export function rutaDeLinea(puntos, escalaX, escalaY) {
   return puntos
     .map((p, i) => `${i === 0 ? "M" : "L"}${escalaX(p.x).toFixed(1)} ${escalaY(p.y).toFixed(1)}`)

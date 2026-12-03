@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api.js";
 import { useAccion } from "../hooks.js";
-import { fmt, fmtPct, umbralAprox } from "../logica.js";
+import { combinacionOptima, fmt, fmtPct, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import SelectorPeliculas from "./SelectorPeliculas.jsx";
 
@@ -15,20 +15,28 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   const [pelicula, setPelicula] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
+  const [k, setK] = useState(3);
   const [umbral, setUmbral] = useState(0.3);
   const [tiempoMs, setTiempoMs] = useState(null);
+  const [notaOptima, setNotaOptima] = useState("");
   const { datos, error, cargando, ejecutar } = useAccion((id, parametros) => api.parecidas(id, parametros));
 
-  function buscar(elegida = pelicula) {
+  function buscar(elegida = pelicula, params = { b, r, k, umbral }) {
     if (!elegida) return;
     const t0 = performance.now();
-    ejecutar(elegida.id, { b, r, umbral }).then((res) => {
+    ejecutar(elegida.id, params).then((res) => {
       const duracion = performance.now() - t0;
       const tiempoFinal = res?.tiempo_ms ?? duracion;
       setTiempoMs(tiempoFinal);
 
       if (res && onResultadoBusqueda) {
-        onResultadoBusqueda(elegida, res.parecidas || [], { b, r, umbral, tiempoMs: tiempoFinal });
+        onResultadoBusqueda(elegida, res.parecidas || [], {
+          b: params.b,
+          r: params.r,
+          k: params.k,
+          umbral: params.umbral,
+          tiempoMs: tiempoFinal,
+        });
       }
     });
   }
@@ -36,6 +44,19 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
   function elegir(nueva) {
     setPelicula(nueva);
     buscar(nueva);
+  }
+
+  function aplicarOptima() {
+    const opt = combinacionOptima({ umbral, modo: "catalogo" });
+    setB(opt.b);
+    setR(opt.r);
+    setK(opt.k);
+    setNotaOptima(
+      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}, k=${opt.k} (umbral teórico t≈${fmt(opt.umbralReal, 2)}).`
+    );
+    if (pelicula) {
+      buscar(pelicula, { b: opt.b, r: opt.r, k: opt.k, umbral });
+    }
   }
 
   const revisadas = datos?.candidatas_revisadas ?? 0;
@@ -65,24 +86,73 @@ export default function Buscar({ onResultadoBusqueda, onIrAPasoAPaso }) {
         <legend>Configuración de LSH</legend>
         <label>
           Bandas (b)
-          <input type="number" min="1" value={b} onChange={(e) => setB(Number(e.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={b}
+            onChange={(e) => {
+              setB(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
         </label>
         <label>
           Filas por banda (r)
-          <input type="number" min="1" value={r} onChange={(e) => setR(Number(e.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={r}
+            onChange={(e) => {
+              setR(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
+        </label>
+        <label>
+          Shingles (k)
+          <input
+            type="number"
+            min="1"
+            max="10"
+            value={k}
+            onChange={(e) => {
+              setK(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
         </label>
         <label>
           Jaccard mínimo a mostrar
-          <input type="number" min="0.05" max="1" step="0.05" value={umbral} onChange={(e) => setUmbral(Number(e.target.value))} />
+          <input
+            type="number"
+            min="0.05"
+            max="1"
+            step="0.05"
+            value={umbral}
+            onChange={(e) => {
+              setUmbral(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
         </label>
-        <button type="button" onClick={() => buscar()} disabled={!pelicula || cargando}>
+        <button type="button" onClick={aplicarOptima} disabled={cargando} title="Calcula b, r y k óptimos para el Jaccard mínimo elegido">
+          ✨ Combinación óptima
+        </button>
+        <button type="button" className="principal" onClick={() => buscar()} disabled={!pelicula || cargando}>
           Buscar de nuevo
         </button>
       </fieldset>
+
+      {notaOptima && (
+        <p className="nota" style={{ color: "#1a9e72", fontWeight: "bold" }}>
+          {notaOptima}
+        </p>
+      )}
+
       {b > 0 && r > 0 && (
         <p className="nota">
-          Con b={b} y r={r}, LSH empieza a proponer parejas con Jaccard cerca de {fmt(umbralAprox(b, r), 2)}. Más bandas o menos filas
-          encuentran más parejas, pero revisan más candidatas.
+          Con b={b}, r={r} y k={k}, LSH empieza a proponer parejas con Jaccard cerca de {fmt(umbralAprox(b, r), 2)} ({b * r} hashes). Más bandas
+          o menos filas encuentran más parejas, pero revisan más candidatas.
         </p>
       )}
 

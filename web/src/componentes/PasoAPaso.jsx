@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useAccion } from "../hooks.js";
+import { combinacionOptima, fmt, umbralAprox } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import EtapasPasoAPaso from "./Etapas.jsx";
 
@@ -9,7 +10,6 @@ const MAXIMO_PROPIO = 8;
 
 const CASO_INICIAL = {
   modo: "textos",
-  k: 3,
   items: [
     { nombre: "Texto 1", contenido: "la nube permite alquilar recursos por demanda" },
     { nombre: "Texto 2", contenido: "la nube permite rentar recursos por demanda" },
@@ -22,6 +22,9 @@ export default function PasoAPaso({ contextoBusqueda }) {
   const [peliculaObjetivo, setPeliculaObjetivo] = useState(null);
   const [b, setB] = useState(40);
   const [r, setR] = useState(3);
+  const [k, setK] = useState(3);
+  const [umbral, setUmbral] = useState(0.3);
+  const [notaOptima, setNotaOptima] = useState("");
   const [propio, setPropio] = useState(CASO_INICIAL);
   const [tiempoLocalMs, setTiempoLocalMs] = useState(null);
   const { datos, error, cargando, ejecutar } = useAccion(api.pasoAPaso);
@@ -37,7 +40,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
   // Carga inicial por defecto si aún no se ha buscado ninguna película
   useEffect(() => {
     if (!contextoBusqueda) {
-      medirYEjecutar({ b, r }).then((resultado) => {
+      medirYEjecutar({ b, r, k }).then((resultado) => {
         if (resultado?.peliculas) {
           setIdsCatalogo(resultado.peliculas.map((p) => p.id));
         }
@@ -53,9 +56,14 @@ export default function PasoAPaso({ contextoBusqueda }) {
       const { pelicula, parecidas, tiempoMs } = contextoBusqueda;
       const bActual = contextoBusqueda.b ?? b;
       const rActual = contextoBusqueda.r ?? r;
+      const kActual = contextoBusqueda.k ?? k;
+      const umbralActual = contextoBusqueda.umbral ?? umbral;
 
       setB(bActual);
       setR(rActual);
+      setK(kActual);
+      setUmbral(umbralActual);
+      setNotaOptima("");
       setPeliculaObjetivo(pelicula);
 
       const ids = [pelicula.id];
@@ -68,7 +76,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
 
       if (ids.length < 2) {
         try {
-          const extra = await api.peliculas("", 5);
+          const extra = await api.buscarPeliculas("", 5);
           for (const p of extra) {
             if (!ids.includes(p.id)) {
               ids.push(p.id);
@@ -83,20 +91,57 @@ export default function PasoAPaso({ contextoBusqueda }) {
       if (ids.length >= 2) {
         setFuente("catalogo");
         setIdsCatalogo(ids);
-        await medirYEjecutar({ ids, b: bActual, r: rActual }, tiempoMs ?? null);
+        await medirYEjecutar({ ids, b: bActual, r: rActual, k: kActual }, tiempoMs ?? null);
       }
     }
 
     cargarDesdeBusqueda();
   }, [contextoBusqueda]);
 
-  function ejecutarCatalogo() {
-    medirYEjecutar({ ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined, b, r });
+  function ejecutarCatalogo(params = { b, r, k }) {
+    medirYEjecutar({
+      ids: idsCatalogo.length >= 2 ? idsCatalogo : undefined,
+      b: params.b,
+      r: params.r,
+      k: params.k,
+    });
   }
 
-  function ejecutarPropio() {
+  function ejecutarPropio(params = { b, r, k }) {
     setPeliculaObjetivo(null);
-    medirYEjecutar({ b, r, personalizado: { modo: propio.modo, k: propio.k, items: propio.items } });
+    medirYEjecutar({
+      b: params.b,
+      r: params.r,
+      k: params.k,
+      personalizado: { modo: propio.modo, k: params.k, items: propio.items },
+    });
+  }
+
+  function aplicarOptima() {
+    const opt = combinacionOptima({
+      umbral,
+      items: fuente === "propio" ? propio.items : null,
+      modo: fuente === "propio" ? propio.modo : "catalogo",
+    });
+
+    setB(opt.b);
+    setR(opt.r);
+    setK(opt.k);
+
+    const detalleK =
+      fuente === "propio" && propio.modo === "textos"
+        ? `, k=${opt.k} palabras/shingle (ajustado a la longitud de tus textos)`
+        : `, k=${opt.k}`;
+
+    setNotaOptima(
+      `Combinación óptima aplicada para umbral ${fmt(umbral, 2)}: b=${opt.b}, r=${opt.r}${detalleK} (t≈${fmt(opt.umbralReal, 2)}).`
+    );
+
+    if (fuente === "catalogo") {
+      ejecutarCatalogo({ b: opt.b, r: opt.r, k: opt.k });
+    } else {
+      ejecutarPropio({ b: opt.b, r: opt.r, k: opt.k });
+    }
   }
 
   // ----- edición del caso propio -----
@@ -114,7 +159,14 @@ export default function PasoAPaso({ contextoBusqueda }) {
       </p>
 
       <div className="selector-fuente" role="group" aria-label="Con qué datos hacer el paso a paso">
-        <button type="button" aria-pressed={fuente === "catalogo"} onClick={() => setFuente("catalogo")}>
+        <button
+          type="button"
+          aria-pressed={fuente === "catalogo"}
+          onClick={() => {
+            setFuente("catalogo");
+            setNotaOptima("");
+          }}
+        >
           Película buscada
         </button>
         <button
@@ -123,6 +175,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
           onClick={() => {
             setPeliculaObjetivo(null);
             setFuente("propio");
+            setNotaOptima("");
           }}
         >
           Mi propio caso
@@ -146,17 +199,17 @@ export default function PasoAPaso({ contextoBusqueda }) {
           <div className="fila-campos">
             <label>
               Los datos son
-              <select value={propio.modo} onChange={(e) => setPropio({ ...propio, modo: e.target.value })}>
-                <option value="textos">Textos (se vuelven shingles de palabras)</option>
+              <select
+                value={propio.modo}
+                onChange={(e) => {
+                  setPropio({ ...propio, modo: e.target.value });
+                  setNotaOptima("");
+                }}
+              >
+                <option value="textos">Textos (se vuelven shingles de palabras de tamaño k)</option>
                 <option value="conjuntos">Conjuntos (valores separados por comas)</option>
               </select>
             </label>
-            {propio.modo === "textos" && (
-              <label>
-                Palabras por shingle (k)
-                <input type="number" min="1" max="10" value={propio.k} onChange={(e) => setPropio({ ...propio, k: Number(e.target.value) })} />
-              </label>
-            )}
           </div>
           {propio.items.map((item, i) => (
             <div key={i} className="item-propio">
@@ -183,18 +236,83 @@ export default function PasoAPaso({ contextoBusqueda }) {
         <legend>Configuración de LSH</legend>
         <label>
           Bandas (b)
-          <input type="number" min="1" value={b} onChange={(e) => setB(Number(e.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={b}
+            onChange={(e) => {
+              setB(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
         </label>
         <label>
           Filas por banda (r)
-          <input type="number" min="1" value={r} onChange={(e) => setR(Number(e.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={r}
+            onChange={(e) => {
+              setR(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
         </label>
-        <button type="button" className="principal" onClick={fuente === "catalogo" ? ejecutarCatalogo : ejecutarPropio} disabled={cargando}>
+        <label>
+          Shingles (k)
+          <input
+            type="number"
+            min="1"
+            max="10"
+            value={k}
+            disabled={fuente === "propio" && propio.modo === "conjuntos"}
+            onChange={(e) => {
+              setK(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
+        </label>
+        <label>
+          Umbral Jaccard
+          <input
+            type="number"
+            min="0.05"
+            max="1"
+            step="0.05"
+            value={umbral}
+            onChange={(e) => {
+              setUmbral(Number(e.target.value));
+              setNotaOptima("");
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={aplicarOptima}
+          disabled={cargando}
+          title="Calcula y ejecuta la combinación óptima de b, r y k para este caso"
+        >
+          ✨ Combinación óptima
+        </button>
+        <button
+          type="button"
+          className="principal"
+          onClick={() => (fuente === "catalogo" ? ejecutarCatalogo() : ejecutarPropio())}
+          disabled={cargando}
+        >
           Recalcular pasos
         </button>
       </fieldset>
+
+      {notaOptima && (
+        <p className="nota" style={{ color: "#1a9e72", fontWeight: "bold" }}>
+          {notaOptima}
+        </p>
+      )}
+
       <p className="nota">
-        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r).
+        Se usan {b > 0 && r > 0 ? b * r : "…"} funciones hash (b × r) con shingles k={k}
+        {b > 0 && r > 0 ? ` · punto de inflexión de la Curva en S: t≈${fmt(umbralAprox(b, r), 2)}.` : "."}
       </p>
 
       {cargando && <Cargando texto="Calculando el paso a paso…" />}
@@ -203,7 +321,7 @@ export default function PasoAPaso({ contextoBusqueda }) {
         <EtapasPasoAPaso
           resultado={datos}
           peliculaObjetivo={fuente === "catalogo" ? peliculaObjetivo : null}
-          umbral={contextoBusqueda?.umbral ?? 0.3}
+          umbral={umbral}
           tiempoMs={tiempoLocalMs}
         />
       )}
