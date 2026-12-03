@@ -94,7 +94,7 @@ export default function App() {
       <footer className="pie">
         <p className="nota">
           Datos: MovieLens 100K, F. Maxwell Harper y Joseph A. Konstan (2015), The MovieLens Datasets: History and Context, ACM TiiS 5(4), 19.
-          https://doi.org/10.1145/2827872. El Grupo GroupLens de la Universidad de Minnesota no avala este proyecto.
+          https://doi.org/10.1145/2827872.
         </p>
       </footer>
     </div>
