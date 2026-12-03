@@ -3,107 +3,87 @@ import { api } from "../api.js";
 import { useAccion } from "../hooks.js";
 import { fmt } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
-import { CurvaS } from "./Graficos.jsx";
 
-// Cuatro calculadoras para resolver en vivo casos como los de verificación del enunciado (B1 a B4).
-// Cada una viene con los datos del caso del enunciado ya escritos.
+const dividir = (texto) =>
+  texto
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
 export default function Calculadora() {
+  // 1. Similitud de Jaccard
+  const [conjuntoA, setConjuntoA] = useState("1, 2, 3, 4");
+  const [conjuntoB, setConjuntoB] = useState("3, 4, 5, 6");
+  const jaccard = useAccion(() => api.calcJaccard(dividir(conjuntoA), dividir(conjuntoB)));
+
+  // 2. Shingles de palabras de dos textos
+  const [texto1, setTexto1] = useState("el gato duerme en el sofá");
+  const [texto2, setTexto2] = useState("el gato duerme sobre el sofá");
+  const [kTexto, setKTexto] = useState("2");
+
+  const obtenerKValido = () => {
+    const parsed = parseInt(kTexto, 10);
+    if (Number.isNaN(parsed) || parsed < 1) return 1;
+    if (parsed > 10) return 10;
+    return parsed;
+  };
+
+  const shingles = useAccion(() => {
+    const kValido = obtenerKValido();
+    setKTexto(String(kValido));
+    return api.calcShingles(texto1, texto2, kValido);
+  });
+
+  // 3. Hiperplanos aleatorios
+  const [vec1, setVec1] = useState("1, 2, -1");
+  const [vec2, setVec2] = useState("2, 3, -2");
+  const hiperplanos = useAccion(() =>
+    api.calcHiperplanos(
+      dividir(vec1).map(Number),
+      dividir(vec2).map(Number)
+    )
+  );
+
   return (
-    <section aria-labelledby="titulo-calculadora">
-      <h2 id="titulo-calculadora">Calculadora de casos</h2>
+    <section aria-labelledby="titulo-calc">
+      <h2 id="titulo-calc">Calculadora</h2>
       <p className="intro">
-        Escribe cualquier caso y la API lo resuelve con el código propio. Los valores iniciales son los casos B1 a B4 del enunciado.
+        Prueba las fórmulas paso a paso con tus propios conjuntos, textos o vectores.
       </p>
-      <TarjetaJaccard />
-      <TarjetaShingles />
-      <TarjetaCurva />
-      <TarjetaHiperplanos />
-    </section>
-  );
-}
 
-// Carcasa común de cada tarjeta: título, formulario, estado y resultado
-function Tarjeta({ id, titulo, ayuda, cargando, error, children, formulario }) {
-  return (
-    <article className="tarjeta" aria-labelledby={id}>
-      <h3 id={id}>{titulo}</h3>
-      <p className="nota">{ayuda}</p>
-      {formulario}
-      {cargando && <Cargando texto="Calculando…" />}
-      <ErrorCaja mensaje={error} />
-      {children}
-    </article>
-  );
-}
-
-// ---------- B1: Jaccard entre dos conjuntos ----------
-function TarjetaJaccard() {
-  const [a, setA] = useState("a, b, c, d");
-  const [b, setB] = useState("c, d, e, f");
-  const { datos, error, cargando, ejecutar } = useAccion(api.calcJaccard);
-
-  return (
-    <Tarjeta
-      id="calc-jaccard"
-      titulo="Jaccard entre dos conjuntos"
-      ayuda="Elementos separados por comas. Jaccard = elementos en común ÷ elementos en total."
-      cargando={cargando}
-      error={error}
-      formulario={
-        <div className="formulario">
+      {/* --- 1. JACCARD --- */}
+      <article className="tarjeta-calc">
+        <h3>Similitud de Jaccard entre dos conjuntos</h3>
+        <div className="fila-campos">
           <label>
-            Conjunto A
-            <textarea rows="2" value={a} onChange={(e) => setA(e.target.value)} />
+            Conjunto A (separado por comas)
+            <input type="text" value={conjuntoA} onChange={(e) => setConjuntoA(e.target.value)} />
           </label>
           <label>
-            Conjunto B
-            <textarea rows="2" value={b} onChange={(e) => setB(e.target.value)} />
+            Conjunto B (separado por comas)
+            <input type="text" value={conjuntoB} onChange={(e) => setConjuntoB(e.target.value)} />
           </label>
-          <button type="button" onClick={() => ejecutar(a, b)} disabled={cargando}>
-            Calcular Jaccard
-          </button>
         </div>
-      }
-    >
-      {datos && (
-        <div className="resultado">
-          <p>En común: {datos.interseccion.join(", ") || "ninguno"}.</p>
-          <p>En total: {datos.union.join(", ")}.</p>
-          <p className="resumen">
-            Jaccard = {datos.fraccion} = <strong>{fmt(datos.jaccard, 4)}</strong>
-          </p>
-        </div>
-      )}
-    </Tarjeta>
-  );
-}
+        <button type="button" className="principal" onClick={jaccard.ejecutar} disabled={jaccard.cargando}>
+          Calcular Jaccard
+        </button>
+        {jaccard.cargando && <Cargando texto="Calculando…" />}
+        <ErrorCaja mensaje={jaccard.error} />
+        {jaccard.datos && !jaccard.cargando && (
+          <div className="resultado">
+            <p>
+              <strong>Jaccard: {fmt(jaccard.datos.jaccard, 4)}</strong> ({jaccard.datos.interseccion?.length ?? 0} en común de{" "}
+              {jaccard.datos.union?.length ?? 0} únicos)
+            </p>
+            <p className="nota">Intersección: {`{${(jaccard.datos.interseccion || []).join(", ")}}`}</p>
+          </div>
+        )}
+      </article>
 
-// ---------- B2: shingles de palabras de dos textos ----------
-function TarjetaShingles() {
-  const [texto1, setTexto1] = useState("la nube permite alquilar recursos por demanda");
-  const [texto2, setTexto2] = useState("la nube permite rentar recursos por demanda");
-  const [k, setK] = useState(3);
-  const { datos, error, cargando, ejecutar } = useAccion(api.calcShingles);
-  const comunes = new Set(datos?.comunes ?? []);
-
-  // Lista de shingles; los que están en los dos textos van resaltados con <mark>
-  const lista = (shingles) => (
-    <ul className="shingles">
-      {shingles.map((s) => (
-        <li key={s}>{comunes.has(s) ? <mark>{s}</mark> : s}</li>
-      ))}
-    </ul>
-  );
-
-  return (
-    <Tarjeta
-      id="calc-shingles"
-      titulo="Shingles de palabras de dos textos"
-      ayuda="Un k-shingle es un grupo de k palabras seguidas. Se ignoran mayúsculas, tildes y signos."
-      cargando={cargando}
-      error={error}
-      formulario={
-        <div className="formulario">
+      {/* --- 2. SHINGLES --- */}
+      <article className="tarjeta-calc">
+        <h3>Shingles de palabras de dos textos</h3>
+        <div className="fila-campos">
           <label>
             Texto 1
             <textarea rows="2" value={texto1} onChange={(e) => setTexto1(e.target.value)} />
@@ -113,131 +93,86 @@ function TarjetaShingles() {
             <textarea rows="2" value={texto2} onChange={(e) => setTexto2(e.target.value)} />
           </label>
           <label>
-            Palabras por shingle (k)
-            <input type="number" min="1" max="10" value={k} onChange={(e) => setK(Number(e.target.value))} />
-          </label>
-          <button type="button" onClick={() => ejecutar(texto1, texto2, k)} disabled={cargando}>
-            Calcular shingles
-          </button>
-        </div>
-      }
-    >
-      {datos && (
-        <div className="resultado">
-          <div className="dos-columnas">
-            <div>
-              <h4>Texto 1: {datos.n1} shingles</h4>
-              {lista(datos.shingles1)}
+            Tamaño de shingle (k)
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={kTexto}
+              onChange={(e) => {
+                const limpio = e.target.value.replace(/\D/g, "");
+                setKTexto(limpio);
+              }}
+              onBlur={() => {
+                setKTexto(String(obtenerKValido()));
+              }}
+            />
+            <div style={{ display: "inline-flex", gap: "4px", marginLeft: "6px" }}>
+              <button
+                type="button"
+                aria-label="Disminuir k"
+                onClick={() => setKTexto(String(Math.max(1, obtenerKValido() - 1)))}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                aria-label="Aumentar k"
+                onClick={() => setKTexto(String(Math.min(10, obtenerKValido() + 1)))}
+              >
+                +
+              </button>
             </div>
-            <div>
-              <h4>Texto 2: {datos.n2} shingles</h4>
-              {lista(datos.shingles2)}
-            </div>
-          </div>
-          <p className="nota">Resaltados: los shingles que están en los dos textos.</p>
-          <p className="resumen">
-            En común: {datos.comunes.length} de {datos.n_union} en total. Jaccard = <strong>{fmt(datos.jaccard, 4)}</strong>
-          </p>
+          </label>
         </div>
-      )}
-    </Tarjeta>
-  );
-}
-
-// ---------- B3: umbral y probabilidad de ser candidata ----------
-function TarjetaCurva() {
-  const [b, setB] = useState(20);
-  const [r, setR] = useState(5);
-  const [s, setS] = useState(0.8);
-  const { datos, error, cargando, ejecutar } = useAccion(api.curvaS);
-
-  return (
-    <Tarjeta
-      id="calc-curva"
-      titulo="Umbral y probabilidad de ser candidata"
-      ayuda="Con b bandas de r filas, una pareja con Jaccard s es candidata con probabilidad 1 − (1 − s^r)^b. El umbral es aproximadamente (1/b)^(1/r)."
-      cargando={cargando}
-      error={error}
-      formulario={
-        <div className="formulario">
-          <label>
-            Bandas (b)
-            <input type="number" min="1" value={b} onChange={(e) => setB(Number(e.target.value))} />
-          </label>
-          <label>
-            Filas por banda (r)
-            <input type="number" min="1" value={r} onChange={(e) => setR(Number(e.target.value))} />
-          </label>
-          <label>
-            Jaccard de la pareja (s)
-            <input type="number" min="0" max="1" step="0.05" value={s} onChange={(e) => setS(Number(e.target.value))} />
-          </label>
-          <button type="button" onClick={() => ejecutar(b, r, s)} disabled={cargando}>
-            Calcular
-          </button>
-        </div>
-      }
-    >
-      {datos && (
-        <div className="resultado">
-          <p>
-            Umbral ≈ (1/{datos.b})^(1/{datos.r}) = <strong>{fmt(datos.umbral_aprox, 3)}</strong>
-          </p>
-          {datos.consulta && (
-            <p className="resumen">
-              Con s = {fmt(datos.consulta.s, 2)}: probabilidad de ser candidata = <strong>{fmt(datos.consulta.p, 5)}</strong>
+        <button type="button" className="principal" onClick={shingles.ejecutar} disabled={shingles.cargando}>
+          Calcular shingles
+        </button>
+        {shingles.cargando && <Cargando texto="Calculando shingles…" />}
+        <ErrorCaja mensaje={shingles.error} />
+        {shingles.datos && !shingles.cargando && (
+          <div className="resultado">
+            <p>
+              <strong>Jaccard entre shingles: {fmt(shingles.datos.jaccard, 4)}</strong>
             </p>
-          )}
-          <CurvaS
-            curvas={[{ etiqueta: `b=${datos.b}, r=${datos.r}`, puntos: datos.curva, umbral: datos.umbral_aprox }]}
-            punto={datos.consulta}
-            descripcion={`Curva en S para b=${datos.b} y r=${datos.r}`}
-          />
-        </div>
-      )}
-    </Tarjeta>
-  );
-}
+            <p className="nota">
+              Shingles Texto 1: {(shingles.datos.shingles1 || []).map((s) => `[${s}]`).join(" · ") || "—"}
+            </p>
+            <p className="nota">
+              Shingles Texto 2: {(shingles.datos.shingles2 || []).map((s) => `[${s}]`).join(" · ") || "—"}
+            </p>
+          </div>
+        )}
+      </article>
 
-// ---------- B4: hiperplanos aleatorios (similitud coseno) ----------
-function TarjetaHiperplanos() {
-  const [v1, setV1] = useState("1, 0");
-  const [v2, setV2] = useState("1, 1");
-  const { datos, error, cargando, ejecutar } = useAccion(api.calcHiperplanos);
-
-  return (
-    <Tarjeta
-      id="calc-hiperplanos"
-      titulo="Hiperplanos aleatorios: probabilidad de quedar del mismo lado"
-      ayuda="Un hiperplano al azar deja dos vectores del mismo lado con probabilidad 1 − θ/180, donde θ es el ángulo entre ellos en grados."
-      cargando={cargando}
-      error={error}
-      formulario={
-        <div className="formulario">
+      {/* --- 3. HIPERPLANOS --- */}
+      <article className="tarjeta-calc">
+        <h3>Similitud coseno e hiperplanos aleatorios</h3>
+        <div className="fila-campos">
           <label>
-            Vector 1
-            <input type="text" value={v1} onChange={(e) => setV1(e.target.value)} />
+            Vector 1 (componentes separados por comas)
+            <input type="text" value={vec1} onChange={(e) => setVec1(e.target.value)} />
           </label>
           <label>
-            Vector 2
-            <input type="text" value={v2} onChange={(e) => setV2(e.target.value)} />
+            Vector 2 (componentes separados por comas)
+            <input type="text" value={vec2} onChange={(e) => setVec2(e.target.value)} />
           </label>
-          <button type="button" onClick={() => ejecutar(v1, v2)} disabled={cargando}>
-            Calcular
-          </button>
         </div>
-      }
-    >
-      {datos && (
-        <div className="resultado">
-          <p>
-            Ángulo θ = <strong>{fmt(datos.angulo_grados, 2)}°</strong> (coseno {fmt(datos.coseno, 4)})
-          </p>
-          <p className="resumen">
-            P = 1 − {fmt(datos.angulo_grados, 2)}/180 = <strong>{fmt(datos.prob_mismo_lado, 4)}</strong>
-          </p>
-        </div>
-      )}
-    </Tarjeta>
+        <button type="button" className="principal" onClick={hiperplanos.ejecutar} disabled={hiperplanos.cargando}>
+          Calcular similitud
+        </button>
+        {hiperplanos.cargando && <Cargando texto="Calculando…" />}
+        <ErrorCaja mensaje={hiperplanos.error} />
+        {hiperplanos.datos && !hiperplanos.cargando && (
+          <div className="resultado">
+            <p>
+              <strong>Similitud coseno: {fmt(hiperplanos.datos.similitud_coseno, 4)}</strong> · Ángulo:{" "}
+              {fmt(hiperplanos.datos.angulo_grados, 2)}° · Prob. mismo lado del hiperplano:{" "}
+              {fmt((hiperplanos.datos.probabilidad_mismo_lado ?? 0) * 100, 1)}%
+            </p>
+          </div>
+        )}
+      </article>
+    </section>
   );
 }
