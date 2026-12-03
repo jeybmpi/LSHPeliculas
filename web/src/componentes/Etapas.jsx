@@ -76,6 +76,18 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
     });
   }, [peliculasRaw, firmas]);
 
+  // Total de películas/elementos del banco a los que se les aplicó MinHash
+  const totalBancoMinHash = Math.max(
+    Number(
+      resultado?.total_peliculas ??
+        resultado?.n_peliculas ??
+        resultado?.tamano_banco ??
+        resultado?.parametros?.n_peliculas ??
+        0
+    ),
+    peliculas.length
+  );
+
   const totalHashes = Math.max(
     Number(resultado?.n_funciones) || 0,
     Number(resultado?.parametros?.n_hashes) || 0,
@@ -648,6 +660,76 @@ export default function EtapasPasoAPaso({ resultado, peliculaObjetivo, umbral = 
             <strong>n = {totalHashes}</strong> posiciones. La columna resaltada con borde degradado es{" "}
             <strong>{peliculaBase?.titulo}</strong> (referencia de comparación).
           </p>
+
+          {/* Resumen de películas/elementos encontrados para aplicar MinHash */}
+          <div
+            role="status"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+              padding: "10px 14px",
+              borderRadius: "12px",
+              border: "1px solid rgba(65, 89, 210, 0.38)",
+              background: "rgba(65, 89, 210, 0.08)",
+              margin: "10px 0 12px",
+            }}
+          >
+            <span style={{ fontSize: "0.9rem" }}>
+              {esPersonalizado ? (
+                <>
+                  Se encontraron <strong>{fmt(totalBancoMinHash, 0)}</strong> elemento(s) para calcular su firma MinHash
+                  {totalBancoMinHash > peliculas.length && (
+                    <> (mostrando <strong>{peliculas.length}</strong> en esta vista)</>
+                  )}
+                  .
+                </>
+              ) : (
+                <>
+                  Se encontraron <strong>{fmt(totalBancoMinHash, 0)}</strong> película(s) en el banco para aplicar MinHash
+                  {totalBancoMinHash > peliculas.length ? (
+                    <>
+                      {" "}
+                      (mostrando una muestra de <strong>{peliculas.length}</strong>: la buscada + {peliculasComparadas.length} comparadas)
+                    </>
+                  ) : (
+                    <>
+                      {" "}
+                      (la buscada + <strong>{peliculasComparadas.length}</strong> comparadas)
+                    </>
+                  )}
+                  .
+                </>
+              )}
+            </span>
+
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", fontFamily: "monospace", fontSize: "0.8rem" }}>
+              <span
+                style={{
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: "rgba(65, 89, 210, 0.18)",
+                  fontWeight: "bold",
+                }}
+              >
+                {esPersonalizado ? "Elementos procesados" : "Películas procesadas"}: {fmt(totalBancoMinHash, 0)}
+              </span>
+              {totalBancoMinHash > peliculas.length && (
+                <span
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: "999px",
+                    background: "rgba(6, 182, 212, 0.18)",
+                    fontWeight: "bold",
+                  }}
+                >
+                  En tabla: {peliculas.length}
+                </span>
+              )}
+            </div>
+          </div>
 
           {/* Barra de control interactiva */}
           <div
