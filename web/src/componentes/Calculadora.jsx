@@ -5,6 +5,26 @@ import { fmt } from "../logica.js";
 import { Cargando, ErrorCaja } from "./Estado.jsx";
 import { CurvaS } from "./Graficos.jsx";
 
+// Fracción matemática renderizada verticalmente (numerador sobre denominador)
+function Fraccion({ num, den }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        flexDirection: "column",
+        alignItems: "center",
+        verticalAlign: "middle",
+        margin: "0 3px",
+        fontSize: "0.9em",
+        lineHeight: 1.1,
+      }}
+    >
+      <span style={{ borderBottom: "1px solid currentColor", padding: "0 3px" }}>{num}</span>
+      <span style={{ padding: "0 3px" }}>{den}</span>
+    </span>
+  );
+}
+
 // Cuatro calculadoras para resolver en vivo casos como los de verificación del enunciado (B1 a B4).
 // Cada una viene con los datos del caso del enunciado ya escritos.
 export default function Calculadora() {
@@ -241,12 +261,19 @@ function TarjetaCurva() {
       {datos && (
         <div className="resultado">
           <p>
-            Umbral ≈ (1/{datos.b})^(1/{datos.r}) = <strong>{fmt(datos.umbral_aprox, 3)}</strong>
+            Umbral <em>t</em> ≈{" "}
+            <span>
+              (<Fraccion num="1" den={datos.b} />)
+              <sup>
+                1/{datos.r}
+              </sup>
+            </span>{" "}
+            = <strong>{fmt(datos.umbral_aprox, 3)}</strong>
           </p>
           {datos.consulta && (
             <>
               <p className="resumen">
-                Con s = {fmt(datos.consulta.s, 2)}: probabilidad de ser candidata = <strong>{fmt(datos.consulta.p, 5)}</strong>
+                Con <em>s</em> = {fmt(datos.consulta.s, 2)}: probabilidad de ser candidata = <strong>{fmt(datos.consulta.p, 5)}</strong>
               </p>
               <div className="nota">
                 <p>
@@ -254,23 +281,65 @@ function TarjetaCurva() {
                 </p>
                 <ol>
                   <li>
-                    Umbral aproximado (punto de inflexión): <code>t ≈ (1/{bRes})^(1/{rRes}) = ({fmt(1 / bRes, 4)})^({fmt(1 / rRes, 3)}) ≈ </code>
+                    Umbral aproximado (punto de inflexión):{" "}
+                    <span style={{ fontFamily: "Georgia, serif" }}>
+                      <em>t</em> ≈ (<Fraccion num="1" den={<em>b</em>} />)
+                      <sup>1/<em>r</em></sup> = (<Fraccion num="1" den={bRes} />)
+                      <sup>1/{rRes}</sup> = ({fmt(1 / bRes, 4)})
+                      <sup>{fmt(1 / rRes, 3)}</sup> ≈{" "}
+                    </span>
                     <strong>{fmt(datos.umbral_aprox, 3)}</strong>
                   </li>
                   <li>
-                    Probabilidad de coincidir en las {rRes} filas de 1 banda (regla AND): <code>s^r = ({fmt(sRes, 2)})^{rRes} = </code>
+                    Probabilidad de coincidir en las {rRes} filas de 1 banda (regla AND):{" "}
+                    <span style={{ fontFamily: "Georgia, serif" }}>
+                      <em>s</em>
+                      <sup>
+                        <em>r</em>
+                      </sup>{" "}
+                      = ({fmt(sRes, 2)})<sup>{rRes}</sup> ={" "}
+                    </span>
                     <strong>{fmt(probUnaBanda, 5)}</strong> ({fmt(probUnaBanda * 100, 2)}%)
                   </li>
                   <li>
-                    Probabilidad de NO coincidir en 1 banda: <code>1 − s^r = 1 − {fmt(probUnaBanda, 5)} = </code>
+                    Probabilidad de NO coincidir en 1 banda:{" "}
+                    <span style={{ fontFamily: "Georgia, serif" }}>
+                      1 − <em>s</em>
+                      <sup>
+                        <em>r</em>
+                      </sup>{" "}
+                      = 1 − {fmt(probUnaBanda, 5)} ={" "}
+                    </span>
                     <strong>{fmt(probFalloUnaBanda, 5)}</strong>
                   </li>
                   <li>
-                    Probabilidad de NO coincidir en ninguna de las {bRes} bandas: <code>(1 − s^r)^b = ({fmt(probFalloUnaBanda, 5)})^{bRes} = </code>
+                    Probabilidad de NO coincidir en ninguna de las {bRes} bandas:{" "}
+                    <span style={{ fontFamily: "Georgia, serif" }}>
+                      (1 − <em>s</em>
+                      <sup>
+                        <em>r</em>
+                      </sup>
+                      )
+                      <sup>
+                        <em>b</em>
+                      </sup>{" "}
+                      = ({fmt(probFalloUnaBanda, 5)})<sup>{bRes}</sup> ={" "}
+                    </span>
                     <strong>{fmt(probFalloTodas, 6)}</strong>
                   </li>
                   <li>
-                    Probabilidad de coincidir en al menos 1 banda (regla OR): <code>P = 1 − {fmt(probFalloTodas, 6)} = </code>
+                    Probabilidad de coincidir en al menos 1 banda (regla OR):{" "}
+                    <span style={{ fontFamily: "Georgia, serif" }}>
+                      <em>P</em> = 1 − (1 − <em>s</em>
+                      <sup>
+                        <em>r</em>
+                      </sup>
+                      )
+                      <sup>
+                        <em>b</em>
+                      </sup>{" "}
+                      = 1 − {fmt(probFalloTodas, 6)} ={" "}
+                    </span>
                     <strong>{fmt(probFinal, 5)}</strong> ({fmt(probFinal * 100, 2)}%)
                   </li>
                 </ol>
@@ -324,7 +393,9 @@ function TarjetaHiperplanos() {
             Ángulo θ = <strong>{fmt(datos.angulo_grados, 2)}°</strong> (coseno {fmt(datos.coseno, 4)})
           </p>
           <p className="resumen">
-            P = 1 − {fmt(datos.angulo_grados, 2)}/180 = <strong>{fmt(datos.prob_mismo_lado, 4)}</strong>
+            <em>P</em> = 1 −{" "}
+            <Fraccion num={`${fmt(datos.angulo_grados, 2)}°`} den="180°" /> ={" "}
+            <strong>{fmt(datos.prob_mismo_lado, 4)}</strong>
           </p>
         </div>
       )}
