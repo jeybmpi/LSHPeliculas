@@ -24,7 +24,7 @@ function MuestraLinea({ indice }) {
 export function CurvaS({ curvas, umbralObjetivo, punto, descripcion }) {
   const ancho = 640;
   const alto = 340;
-  const margen = { izq: 52, der: 16, arriba: 14, abajo: 46 };
+  const margen = { izq: 52, der: 24, arriba: 30, abajo: 46 };
   const x = crearEscala([0, 1], [margen.izq, ancho - margen.der]);
   const y = crearEscala([0, 1], [alto - margen.abajo, margen.arriba]); // el eje y del SVG crece hacia abajo
   const marcas = [0, 0.2, 0.4, 0.6, 0.8, 1];
@@ -52,12 +52,17 @@ export function CurvaS({ curvas, umbralObjetivo, punto, descripcion }) {
           Probabilidad de ser candidata
         </text>
 
-        {/* línea vertical del Jaccard mínimo buscado */}
+        {/* línea vertical del Jaccard mínimo / umbral */}
         {umbralObjetivo !== undefined && umbralObjetivo !== null && (
           <g>
             <line x1={x(umbralObjetivo)} x2={x(umbralObjetivo)} y1={y(0)} y2={y(1)} className="linea-objetivo" />
-            <text x={x(umbralObjetivo) + 5} y={y(1) + 12} className="texto-eje">
-              Jaccard buscado: {fmt(umbralObjetivo, 2)}
+            <text
+              x={umbralObjetivo > 0.72 ? x(umbralObjetivo) - 6 : x(umbralObjetivo) + 6}
+              y={y(1) - 8}
+              textAnchor={umbralObjetivo > 0.72 ? "end" : "start"}
+              className="texto-eje"
+            >
+              Umbral Jaccard: {fmt(umbralObjetivo, 3)}
             </text>
           </g>
         )}
@@ -79,7 +84,12 @@ export function CurvaS({ curvas, umbralObjetivo, punto, descripcion }) {
         {punto && (
           <g>
             <circle cx={x(punto.s)} cy={y(punto.p)} r="5" className="punto-consulta" />
-            <text x={x(punto.s) - 8} y={y(punto.p) - 10} textAnchor="end" className="texto-eje">
+            <text
+              x={punto.s < 0.22 ? x(punto.s) + 8 : x(punto.s) - 8}
+              y={punto.p > 0.88 ? y(punto.p) + 17 : y(punto.p) - 10}
+              textAnchor={punto.s < 0.22 ? "start" : "end"}
+              className="texto-eje"
+            >
               {fmt(punto.p, 5)}
             </text>
           </g>
@@ -97,7 +107,7 @@ export function CurvaS({ curvas, umbralObjetivo, punto, descripcion }) {
             </li>
           ))}
         </ul>
-        <p className="nota">La marca sobre el eje horizontal señala el umbral aproximado de cada curva: donde sube más rápido.</p>
+        <p className="nota">La línea vertical marca el umbral de Jaccard donde la curva sube más rápido.</p>
       </figcaption>
     </figure>
   );

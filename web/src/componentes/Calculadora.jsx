@@ -171,6 +171,14 @@ function TarjetaCurva() {
   const normalizarEntero = (valor, defecto = 1) => Math.max(1, Number(valor) || defecto);
   const normalizarS = (valor) => Math.min(1, Math.max(0, valor === "" ? 0 : Number(valor)));
 
+  const bRes = Number(datos?.b ?? b);
+  const rRes = Number(datos?.r ?? r);
+  const sRes = Number(datos?.consulta?.s ?? s);
+  const probUnaBanda = Math.pow(sRes, rRes);
+  const probFalloUnaBanda = 1 - probUnaBanda;
+  const probFalloTodas = Math.pow(probFalloUnaBanda, bRes);
+  const probFinal = 1 - probFalloTodas;
+
   return (
     <Tarjeta
       id="calc-curva"
@@ -236,12 +244,42 @@ function TarjetaCurva() {
             Umbral ≈ (1/{datos.b})^(1/{datos.r}) = <strong>{fmt(datos.umbral_aprox, 3)}</strong>
           </p>
           {datos.consulta && (
-            <p className="resumen">
-              Con s = {fmt(datos.consulta.s, 2)}: probabilidad de ser candidata = <strong>{fmt(datos.consulta.p, 5)}</strong>
-            </p>
+            <>
+              <p className="resumen">
+                Con s = {fmt(datos.consulta.s, 2)}: probabilidad de ser candidata = <strong>{fmt(datos.consulta.p, 5)}</strong>
+              </p>
+              <div className="nota">
+                <p>
+                  <strong>Cálculo paso a paso:</strong>
+                </p>
+                <ol>
+                  <li>
+                    Umbral aproximado (punto de inflexión): <code>t ≈ (1/{bRes})^(1/{rRes}) = ({fmt(1 / bRes, 4)})^({fmt(1 / rRes, 3)}) ≈ </code>
+                    <strong>{fmt(datos.umbral_aprox, 3)}</strong>
+                  </li>
+                  <li>
+                    Probabilidad de coincidir en las {rRes} filas de 1 banda (regla AND): <code>s^r = ({fmt(sRes, 2)})^{rRes} = </code>
+                    <strong>{fmt(probUnaBanda, 5)}</strong> ({fmt(probUnaBanda * 100, 2)}%)
+                  </li>
+                  <li>
+                    Probabilidad de NO coincidir en 1 banda: <code>1 − s^r = 1 − {fmt(probUnaBanda, 5)} = </code>
+                    <strong>{fmt(probFalloUnaBanda, 5)}</strong>
+                  </li>
+                  <li>
+                    Probabilidad de NO coincidir en ninguna de las {bRes} bandas: <code>(1 − s^r)^b = ({fmt(probFalloUnaBanda, 5)})^{bRes} = </code>
+                    <strong>{fmt(probFalloTodas, 6)}</strong>
+                  </li>
+                  <li>
+                    Probabilidad de coincidir en al menos 1 banda (regla OR): <code>P = 1 − {fmt(probFalloTodas, 6)} = </code>
+                    <strong>{fmt(probFinal, 5)}</strong> ({fmt(probFinal * 100, 2)}%)
+                  </li>
+                </ol>
+              </div>
+            </>
           )}
           <CurvaS
             curvas={[{ etiqueta: `b=${datos.b}, r=${datos.r}`, puntos: datos.curva, umbral: datos.umbral_aprox }]}
+            umbralObjetivo={datos.umbral_aprox}
             punto={datos.consulta}
             descripcion={`Curva en S para b=${datos.b} y r=${datos.r}`}
           />
